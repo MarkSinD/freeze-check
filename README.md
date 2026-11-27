@@ -9,14 +9,18 @@ market. The connection opens, a few packets pass (about 8 on mobile, about 25 on
 internet), then nothing arrives and no reset is sent. Websites "load forever, then fail", TCP VPNs
 (Reality, XHTTP, OpenVPN TCP) do not connect, while UDP (WireGuard, AmneziaWG) keeps working.
 
-This tool shows in 2-4 minutes which networks freeze **from your connection**, and tests your own
-server.
+This tool shows in a few minutes which networks freeze **from your connection**, and tests your
+own server.
 
 - About 430 points in about 200 networks: public test files of hosting providers, verified from
   the EU.
 - Needs only `bash` and `curl`: Linux, macOS, Git Bash on Windows.
-- Nothing is uploaded. The results file holds no IP address. ipinfo.io is asked only for your
-  country (to warn about a VPN left on) and, for `owner`, about the address you give.
+- **The result stays with you and holds no IP address.** Nothing is uploaded: the script prints
+  text and saves a file, and you decide whether to share it.
+- Besides the test files the script asks ipinfo.io (country and network name of your connection;
+  for `owner`, about the address you give), `cloudflare.com/cdn-cgi/trace` if ipinfo is silent, and
+  ident.me and 2ip.io for the bypass check (see "Was there a bypass"). These services see your
+  address like any website you open. The script itself never writes or prints it.
 
 ## Download
 
@@ -37,9 +41,15 @@ The VPN must be off, otherwise you measure the VPN server's network, not yours. 
 bash freeze-check.sh scan --quick --wait
 ```
 
-`--quick` checks one point per network, about 30 seconds; without it all points, 2-4 minutes.
-Results go to `results/` next to the script, and the script tells you when the VPN can go back on.
-To tag a run: `--label "Beeline LTE, Moscow"`.
+`--quick` checks one point per network (205 files), 1-3 minutes; without it all 435 points, 3-10
+minutes. Points that did not download are re-checked twice more, so a slow or heavily filtered
+connection takes longer. Results go to `results/` next to the script, and the script tells you
+when the VPN can go back on.
+
+Country, network (operator) and mode are recorded automatically. At the end the script asks one
+question: is this a home, mobile (or phone hotspot) or office connection. Answering is optional:
+Enter skips it, `--no-ask` turns it off. The question is asked only when the script runs in a
+terminal.
 
 Ordinary sites on Cloudflare and other CDNs (each URL 3 times):
 
@@ -66,10 +76,144 @@ BLOCKED networks (17) - every point there failed:
 - `NONE`: nothing arrived. On mobile this is usually the same freeze: the limit is below one TLS
   handshake.
 - `SLOW`: data flows, slowly. Not a freeze.
-- At the end it lists points where your result differs from our November 2026 measurement.
+- `FLAKY`: failed at first, downloaded on a retry. Noise, not the freeze.
+- At the end it lists points where your result differs from our November 2026 measurement, then:
+  where the failed points stopped; which of the article's 15 networks did not download at all;
+  how many networks failed here although they download from abroad; and a one-line result.
 
-**Share your result.** Open the [GitHub form](https://github.com/MarkSinD/freeze-check/issues/new?template=freeze-check-result.yml): operator, region, date and the script output,
-no IP addresses. This turns one person's measurement into a shared table.
+The end of the output looks like this:
+
+```text
+The 15 networks from the article: did not download at all here: OVH, GTHost, HostPapa, ... (15 of 15)
+Not downloaded here, but downloading from abroad (our control, Finland, 2026-11-25): 17 networks
+
+Line for a comment (no IP inside) / строка для комментария:
+freeze-check v2 | 2026-12-01 | AS12389 Rostelecom | дом | quick 205 | скачалось 182 | 15 сетей: не открылись 15 | обход: нет
+```
+
+If only 0 or 1 network fails here while downloading from abroad, the script warns: that is what a
+run through a foreign exit (VPN, proxy, corporate network) looks like, not a Russian ISP filter.
+
+**Share your result.** Two ways, both without IP addresses:
+
+- **A comment, no GitHub needed.** Copy the last line of the output (`freeze-check v2 | ...`) into a
+  comment under the article. It holds the date, network, connection type, mode, how much downloaded,
+  the 15-network result and whether there was a bypass. Add your region if you like.
+- **The GitHub form.** Open the [form](https://github.com/MarkSinD/freeze-check/issues/new?template=freeze-check-result.yml)
+  and paste the output or attach the file from `results/`. Mode, network and date come from the
+  output; no need to type them.
+
+This turns one person's measurement into a shared table.
+
+## Was there a bypass
+
+If the router, the system or an app sends part of the traffic around the filter (VPN, proxy), a scan
+shows "almost everything open" although the ISP filter is in place. The script checks this itself
+and writes `route=` into the results header:
+
+- The freeze lets the first few KB through, and a "what is my address" answer is about 20 bytes.
+  So ident.me and 2ip.io, which sit in Hetzner (one of the frozen networks), answer even from a
+  filtered connection.
+- The script asks them which address they see and asks ipinfo.io for that address's country. The
+  address lives only in a variable and is erased right away. Countries are compared, not addresses:
+  mobile operators may change the exit address.
+- `route=direct`: Hetzner sees a Russian address; no bypass towards it.
+- `route=split`: it sees a non-Russian address, so traffic to it goes around the filter. The
+  summary then starts with a warning: such a run does not show the ISP filter.
+- `route=unknown`: no answer (on mobile the freeze sometimes hits before even this short answer).
+- `route=off`: turned off with `--no-route-check`.
+
+Limits: the check only sees a bypass towards Hetzner. If other networks go around the filter while
+Hetzner goes direct, it says `direct`. ident.me and 2ip.io see your address like any website; if
+you do not want that, run with `--no-route-check`.
+
+Proxies from the environment (`HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY`) are not used: all requests
+go direct. If such a variable is set, the script says so in one line and records `proxy_env=yes`.
+`--use-proxy` makes it go through the proxy (`proxy_env=used`), but then you measure the proxy, not
+your ISP.
+
+## What is in the results file
+
+The first line is the header:
+
+```text
+# freeze-check scan country=RU label=- date=2026-12-01T18:00:00Z v=2 mode=quick net=AS12389 PJSC Rostelecom link=home route=direct proxy_env=no tls=openssl os=linux jobs=16 retry=2
+```
+
+`country`, `label` and `date` keep their places; the new fields follow `date`: format version `v`,
+`mode` (`quick` or `full`), `net` (number and name from ipinfo.io, no address), connection type
+`link` (`home`, `mobile`, `office` or `-`), `route` (above), `proxy_env`, curl's TLS library `tls`,
+`os`, parallel downloads `jobs` and re-check count `retry`. `net` holds spaces: a field ends where
+the next ` key=` starts.
+
+Then the table. The first seven columns are those of version 1: `verdict bytes asn owner brand
+country url`. New columns follow:
+
+| Column | Meaning |
+|---|---|
+| `stage` | where it stopped, see below |
+| `http` | the server's status code, `000` = no answer |
+| `rc` | curl's exit code |
+| `t_dns`, `t_tcp`, `t_tls`, `t_first`, `t_total` | milliseconds since the request started: address found, connection open, TLS done, first byte, end. 0 = the step did not happen |
+| `ipv` | 4 or 6. The server address is not kept |
+| `redirects` | redirects curl followed (the scan follows none, so 0; a redirect shows as `stage=http`) |
+| `tries` | failed attempts of all attempts: `0/1` downloaded at once, `3/3` never, `1/3` one failure of three (`FLAKY`) |
+
+| `stage` | Meaning |
+|---|---|
+| `dns` | no address, or no DNS answer |
+| `tcp` | address found, the connection did not open |
+| `tls` | the connection opened, TLS did not finish. On mobile the freeze often looks like this |
+| `noreply` | request sent, no answer at all |
+| `http` | the server answered with an error or a redirect instead of the file: 403 and 451 usually mean the service itself is closed to Russia, 404 or 301 a dead test file. Not the freeze; the summary lists these on a separate line |
+| `body` | headers came, the file stopped: the classic freeze; `bytes` says where |
+| `ok` | downloaded (`PASS` or `SLOW`) |
+
+`verdict` is computed exactly as in version 1, so earlier analyses do not change. The one new value
+is `FLAKY`; for it the other columns describe the first, failed attempt. Re-checks: every point that
+did not reach `ok` is tried twice more, 4 at a time, with a 2-second pause; `--no-retry` turns
+this off.
+
+When curl on Windows uses Schannel, the script adds `--ssl-no-revoke`: Schannel's certificate
+revocation check often fails and would otherwise look like a block.
+
+Print the summary of a saved scan again, version 1 files included:
+
+```bash
+bash freeze-check.sh summary results/scan-20261201-1800.tsv
+```
+
+## All options
+
+| Option | What it does |
+|---|---|
+| `--quick` | one point per network |
+| `--wait` | wait for a Russian address (turn the VPN off after starting) |
+| `--any-country` | run even if the connection does not exit in Russia |
+| `--no-retry` | do not re-check failed points |
+| `--no-route-check` | skip the bypass check (no requests to ident.me and 2ip.io) |
+| `--no-ask` | do not ask for the connection type |
+| `--use-proxy` | go through the proxy from the environment |
+| `--out FILE` | where to save the results |
+| `--tries N` | attempts per URL for `url` and `cdn` (default 3) |
+| `--label TEXT` | free-form note in the header |
+
+## Before a wave of measurements: check-targets
+
+Hosting test files sometimes disappear or start redirecting to a page. Such a point would look
+"open" or "blocked" for the wrong reason. Run this **from abroad**; it checks every address in
+`targets.tsv` and shows the status code and size:
+
+```bash
+bash freeze-check.sh check-targets
+```
+
+It downloads 8 files at a time (`JOBS=4 bash freeze-check.sh check-targets` for fewer): through a
+VPN, 16 parallel downloads of all 435 files can overload the tunnel and show false DNS and TLS
+failures. A target that fails, repeat before marking it.
+
+Dead targets are not removed from the list, so old and new runs stay comparable; they are marked
+in the `abroad` column instead.
 
 ## Test your own server
 
@@ -125,7 +269,17 @@ Raw anonymized runs from November 2026: [`data/2026-11`](data/2026-11).
   [`targets.tsv`](targets.tsv): columns `home_ru` (wired home ISP) and `mobile_ru` (Beeline LTE),
   2026-11-05/06.
 - Control: the same list downloads from the EU; points that failed there are excluded.
+- The `abroad` column of `targets.tsv`: the same list from Finland, 2026-11-25. `NONE` = failed
+  there too (four points), `DEAD-301:<date>` = the file is gone and the server redirects (the
+  HostNamaste file in Canada, found 2026-11-27). Such points are left out of the comparison with
+  abroad and of the 15-network result.
 - The mechanics (packets, not bytes; per-connection counter; no RST) come from packet captures on a
   server in a frozen network.
 - Limits: a provider's test files may sit in another subnet than its VPS. A network with a single
   failed point may just have a dead test server. Other operators and regions may differ.
+
+## Tests
+
+`bash tests/run.sh` checks the script offline against a local bench, `tests/fake-freeze.py`, which
+imitates every stage (a closed port, a silent TLS port, a stalled body, an error page and so on),
+and checks that version 1 result files still give the same summary.

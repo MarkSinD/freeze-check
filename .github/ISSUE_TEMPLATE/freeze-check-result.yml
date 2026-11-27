@@ -8,25 +8,60 @@ body:
       value: |
         Thanks for measuring! Results from different operators and regions make the table
         trustworthy. Please do **not** paste your IP address or anything that identifies you.
+        Version 2 of the script writes the mode, network and date into its output itself.
         Спасибо за замер! Не вставляйте свой IP-адрес и ничего, что вас выдаёт.
+        Вторая версия скрипта сама пишет в вывод режим, сеть и дату.
+  - type: textarea
+    id: output
+    attributes:
+      label: Output / вывод скрипта
+      description: |
+        Paste the summary the script printed (the end, with the line "freeze-check v2 | ..."),
+        or attach the results file from results/.
+        Вставьте сводку (конец вывода со строкой «freeze-check v2 | ...») или приложите файл из results/.
+      render: text
+    validations:
+      required: true
   - type: input
     id: operator
     attributes:
-      label: Operator / провайдер
+      label: Operator / провайдер (optional with v2 output / необязательно, если вставлен вывод v2)
       placeholder: "Beeline, MTS, MegaFon, Tele2, Rostelecom, Dom.ru, local ISP..."
-    validations:
-      required: true
   - type: dropdown
     id: connection
     attributes:
       label: Connection type / тип подключения
       options:
-        - Mobile (LTE/5G) / мобильный
         - Home wired or Wi-Fi / домашний
+        - Mobile (LTE/5G) or phone hotspot / мобильный или раздача
         - Office / corporate / офис
         - Other / другое
     validations:
       required: true
+  - type: dropdown
+    id: bypass
+    attributes:
+      label: Bypass on the router or in the system? / Обход на роутере или в системе?
+      description: |
+        Anything that sends part of the traffic around the filter: VPN rules on the router, a proxy
+        or VPN app with split routing. The script also checks this itself (route= in the output).
+        Всё, что отправляет часть трафика в обход: правила VPN на роутере, прокси или VPN-приложение
+        с раздельной маршрутизацией. Скрипт тоже проверяет это сам (route= в выводе).
+      options:
+        - "No / нет"
+        - "Yes / да"
+        - "I don't know / не знаю"
+    validations:
+      required: true
+  - type: input
+    id: pair
+    attributes:
+      label: Pair / пара
+      description: |
+        Is this the second run in a row from another connection (e.g. home, then phone hotspot)?
+        Give the number of the first issue. Это второй замер подряд с другого подключения
+        (например, дома, потом с раздачи)? Укажите номер первого issue.
+      placeholder: "#12"
   - type: input
     id: region
     attributes:
@@ -35,29 +70,8 @@ body:
   - type: input
     id: date
     attributes:
-      label: Date of the run / дата замера
-      placeholder: "2026-11-20"
-    validations:
-      required: true
-  - type: dropdown
-    id: command
-    attributes:
-      label: Command / команда
-      options:
-        - scan --quick
-        - scan (full)
-        - cdn
-        - url (my own server)
-    validations:
-      required: true
-  - type: textarea
-    id: output
-    attributes:
-      label: Output / вывод скрипта
-      description: Paste the summary the script printed, or attach the results file from results/.
-      render: text
-    validations:
-      required: true
+      label: Date of the run (optional with v2 output) / дата замера (необязательно, если вставлен вывод v2)
+      placeholder: "2026-12-01"
   - type: textarea
     id: notes
     attributes:
