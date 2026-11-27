@@ -16,6 +16,10 @@ script should report, e.g. "expect:body" or "expect:ok+FLAKY". Runs until killed
   /moved     301 with a 162-byte page, like the dead HostNamaste file       -> http
   /noreply   reads the request, never answers                                -> noreply
   /flaky     first request: no answer; later requests: ok   -> FLAKY (columns of the first try: noreply)
+  /zero-complete  200 with a complete, empty body                             -> empty (NONE)
+  /cut-large 200 of 200 000 bytes, closes after 100 000                       -> ok (SLOW, curl rc 18)
+  /echo-ru, /echo-foreign, /echo-v6, /echo-junk   fake "what is my IP" answers (documentation addresses)
+  /ipinfo/country, /ipinfo/org, /ipinfo/<address>/country   fake ipinfo.io for the route check
   silent TCP port, asked over https: accepts, never answers TLS             -> tls
   closed port                                                                -> tcp
   nonexistent.invalid                                                        -> dns
@@ -53,6 +57,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
         for k, v in extra:
             self.send_header(k, v)
         self.end_headers()
+
+    def text(self, s):
+        b = s.encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "text/plain")
+        self.send_header("Content-Length", str(len(b)))
+        self.send_header("Connection", "close")
+        self.end_headers()
+        self.wfile.write(b)
 
     def stall(self):
         try:
@@ -101,6 +114,28 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     self.stall()
                 else:
                     self.head(200, 300 * KB); self.wfile.write(blob(300 * KB))
+            elif p == "/zero-complete":
+                self.head(200, 0)
+            elif p == "/cut-large":
+                self.head(200, 200_000); self.wfile.write(blob(100_000)); self.close_connection = True
+            elif p.startswith("/echo-"):
+                # fake "what is my IP" services; documentation-range addresses, never real ones
+                body = {"/echo-ru": "198.51.100.7\n", "/echo-foreign": "203.0.113.9\n",
+                        "/echo-v6": "2001:db8::1\n", "/echo-junk": "face\n"}.get(p, "")
+                self.text(body)
+            elif p == "/trace":
+                self.text("fl=1\nh=www.cloudflare.com\nloc=RU\n")
+            elif p.startswith("/ipinfo/"):
+                # fake ipinfo.io: /country, /org and /<address>/country
+                rest = p[len("/ipinfo/"):]
+                if rest == "country":
+                    self.text("RU\n")
+                elif rest == "org":
+                    self.text("AS64496 Test Net PJSC\n")
+                elif rest.endswith("/country"):
+                    self.text("RU\n" if rest.split("/")[0] == "198.51.100.7" else "FI\n")
+                else:
+                    self.head(404, 0)
             else:
                 self.head(404, 0)
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
@@ -157,6 +192,8 @@ def main():
         ("AS64503", "Test forbidden", "expect:http", f"{base}/moved"),
         ("AS64504", "Test silent", "expect:noreply", f"{base}/noreply"),
         ("AS64505", "Test flaky", "expect:noreply+FLAKY", f"{base}/flaky"),
+        ("AS64509", "Test empty file", "expect:empty+NONE", f"{base}/zero-complete"),
+        ("AS64510", "Test cut file", "expect:ok+SLOW", f"{base}/cut-large"),
         ("AS64506", "Test TLS", "expect:tls", f"https://127.0.0.1:{tp}/100.mb"),
         ("AS64507", "Test closed", "expect:tcp", f"http://127.0.0.1:{cp}/100.mb"),
         ("AS64508", "Test DNS", "expect:dns", "https://nonexistent.invalid/100.mb"),

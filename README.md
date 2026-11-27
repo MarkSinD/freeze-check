@@ -19,8 +19,10 @@ own server.
   text and saves a file, and you decide whether to share it.
 - Besides the test files the script asks ipinfo.io (country and network name of your connection;
   for `owner`, about the address you give), `cloudflare.com/cdn-cgi/trace` if ipinfo is silent, and
-  ident.me and 2ip.io for the bypass check (see "Was there a bypass"). These services see your
-  address like any website you open. The script itself never writes or prints it.
+  ident.me and 2ip.io for the bypass check (see "Was there a bypass"), and dns.google when `owner`
+  is given a host name. These services see your address like any website you open. The script itself
+  never writes or prints your address. `url` saves the URLs you give exactly as given: if one is the
+  address of your own device, it ends up in the file.
 
 ## Download
 
@@ -41,10 +43,13 @@ The VPN must be off, otherwise you measure the VPN server's network, not yours. 
 bash freeze-check.sh scan --quick --wait
 ```
 
-`--quick` checks one point per network (205 files), 1-3 minutes; without it all 435 points, 3-10
-minutes. Points that did not download are re-checked twice more, so a slow or heavily filtered
-connection takes longer. Results go to `results/` next to the script, and the script tells you
-when the VPN can go back on.
+`--quick` checks one point per network (205 files); without it all 435 points. Every point that
+did not download is re-checked twice more, 4 at a time, so the time depends on the failures: on
+home internet a quick scan takes a few minutes and a full one about 10, while on mobile, with
+hundreds of failures, the re-checks can add tens of minutes. `--no-retry` turns them off. Results go
+to `results/` next to the script, and the script tells you when the VPN can go back on. Stopping a
+scan (Ctrl+C) saves nothing. If some measurements gave no result at all, the file is saved, but the
+script ends with `INCOMPLETE` and an error code: repeat such a run before sharing it.
 
 Country, network (operator) and mode are recorded automatically. At the end the script asks one
 question: is this a home, mobile (or phone hotspot) or office connection. Answering is optional:
@@ -117,20 +122,23 @@ and writes `route=` into the results header:
 - The script asks them which address they see and asks ipinfo.io for that address's country. The
   address lives only in a variable and is erased right away. Countries are compared, not addresses:
   mobile operators may change the exit address.
-- `route=direct`: Hetzner sees a Russian address; no bypass towards it.
-- `route=split`: it sees a non-Russian address, so traffic to it goes around the filter. The
+- `route=direct`: the service in Hetzner saw a Russian exit; traffic to that network goes direct.
+- `route=split`: it saw a foreign exit, so traffic to that network goes around the filter. The
   summary then starts with a warning: such a run does not show the ISP filter.
 - `route=unknown`: no answer (on mobile the freeze sometimes hits before even this short answer).
 - `route=off`: turned off with `--no-route-check`.
 
-Limits: the check only sees a bypass towards Hetzner. If other networks go around the filter while
-Hetzner goes direct, it says `direct`. ident.me and 2ip.io see your address like any website; if
+Limits: the check only tells which exit one network, Hetzner, saw. It does not show how a bypass
+is set up or where the rest of the traffic goes: if other networks go around the filter while
+Hetzner goes direct, it says `direct`. The address returned by ident.me or 2ip.io must be a real
+IPv4 or IPv6 address, otherwise the result is `unknown`; it reaches ipinfo.io through curl's
+standard input, not the command line, so it never shows in the process list. ident.me and 2ip.io see your address like any website; if
 you do not want that, run with `--no-route-check`.
 
 Proxies from the environment (`HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY`) are not used: all requests
 go direct. If such a variable is set, the script says so in one line and records `proxy_env=yes`.
-`--use-proxy` makes it go through the proxy (`proxy_env=used`), but then you measure the proxy, not
-your ISP.
+`--use-proxy` allows curl to use the proxy settings from the environment (`proxy_env=used`);
+`NO_PROXY` exceptions still apply. Such a run may measure the proxy, not your ISP.
 
 ## What is in the results file
 
@@ -144,7 +152,7 @@ The first line is the header:
 `mode` (`quick` or `full`), `net` (number and name from ipinfo.io, no address), connection type
 `link` (`home`, `mobile`, `office` or `-`), `route` (above), `proxy_env`, curl's TLS library `tls`,
 `os`, parallel downloads `jobs` and re-check count `retry`. `net` holds spaces: a field ends where
-the next ` key=` starts.
+the next ` key=` starts. An `=` in `label` becomes `:`, so a note cannot pass for another field.
 
 Then the table. The first seven columns are those of version 1: `verdict bytes asn owner brand
 country url`. New columns follow:
@@ -154,8 +162,8 @@ country url`. New columns follow:
 | `stage` | where it stopped, see below |
 | `http` | the server's status code, `000` = no answer |
 | `rc` | curl's exit code |
-| `t_dns`, `t_tcp`, `t_tls`, `t_first`, `t_total` | milliseconds since the request started: address found, connection open, TLS done, first byte, end. 0 = the step did not happen |
-| `ipv` | 4 or 6. The server address is not kept |
+| `t_dns`, `t_tcp`, `t_tls`, `t_first`, `t_total` | milliseconds since the request started: address found, connection open, TLS done, first byte, end. 0 = the step did not happen or took under 0.5 ms |
+| `ipv` | 4 or 6, `-` = unknown (no connection). The server address is not kept |
 | `redirects` | redirects curl followed (the scan follows none, so 0; a redirect shows as `stage=http`) |
 | `tries` | failed attempts of all attempts: `0/1` downloaded at once, `3/3` never, `1/3` one failure of three (`FLAKY`) |
 
@@ -163,21 +171,29 @@ country url`. New columns follow:
 |---|---|
 | `dns` | no address, or no DNS answer |
 | `tcp` | address found, the connection did not open |
-| `tls` | the connection opened, TLS did not finish. On mobile the freeze often looks like this |
+| `tls` | the connection opened, TLS did not finish. The freeze on mobile often looks like this, but so does a server that does not speak TLS. curl 8 then reports `t_tcp` = 0, so the script opens one more short TCP connection to the same port: if it opens and curl did not report a failed connection (code 7), the stage is `tls`. That connection's times are not put in the row |
 | `noreply` | request sent, no answer at all |
 | `http` | the server answered with an error or a redirect instead of the file: 403 and 451 usually mean the service itself is closed to Russia, 404 or 301 a dead test file. Not the freeze; the summary lists these on a separate line |
+| `empty` | the server answered 200 with a complete, empty file. Not the freeze: a broken test file |
 | `body` | headers came, the file stopped: the classic freeze; `bytes` says where |
 | `ok` | downloaded (`PASS` or `SLOW`) |
 
 `verdict` is computed exactly as in version 1, so earlier analyses do not change. The one new value
-is `FLAKY`; for it the other columns describe the first, failed attempt. Re-checks: every point that
-did not reach `ok` is tried twice more, 4 at a time, with a 2-second pause; `--no-retry` turns
-this off.
+is `FLAKY`: failed at first, downloaded on a re-check; the other columns describe the first, failed
+attempt. Re-checks: every point that did not reach `ok` is tried twice more, 4 at a time, with a
+2-second pause; `--no-retry` turns this off. A re-check that gave no result at all does not count as
+a success: `tries` only counts attempts that gave a result.
+
+The version 2 summary counts a point as downloaded only by `stage` (`ok` or `FLAKY`). So a 403 or a
+redirect, whose `verdict` is still `PASS` as in version 1, shows in the summary and in the comment
+line as "answered with an error", not as downloaded. Version 1 files have no `stage` column; their
+summary is computed the old way.
 
 When curl on Windows uses Schannel, the script adds `--ssl-no-revoke`: Schannel's certificate
 revocation check often fails and would otherwise look like a block.
 
-Print the summary of a saved scan again, version 1 files included:
+Print the summary of a saved result again, version 1 files included (for `url` and `cdn` results,
+a summary by URL):
 
 ```bash
 bash freeze-check.sh summary results/scan-20261201-1800.tsv
@@ -193,7 +209,7 @@ bash freeze-check.sh summary results/scan-20261201-1800.tsv
 | `--no-retry` | do not re-check failed points |
 | `--no-route-check` | skip the bypass check (no requests to ident.me and 2ip.io) |
 | `--no-ask` | do not ask for the connection type |
-| `--use-proxy` | go through the proxy from the environment |
+| `--use-proxy` | allow the proxy settings from the environment (`NO_PROXY` applies) |
 | `--out FILE` | where to save the results |
 | `--tries N` | attempts per URL for `url` and `cdn` (default 3) |
 | `--label TEXT` | free-form note in the header |
@@ -212,6 +228,10 @@ It downloads 8 files at a time (`JOBS=4 bash freeze-check.sh check-targets` for 
 VPN, 16 parallel downloads of all 435 files can overload the tunnel and show false DNS and TLS
 failures. A target that fails, repeat before marking it.
 
+Statuses: `OK` = all 256 KB or the whole file arrived; `PARTIAL` = more than 64 KB, then it stopped;
+`REDIRECT`; `DEAD-code` = a server error; `EMPTY` = an empty file; `FAIL-stage` = did not download,
+with the same stage as in a scan; `FLAKY` = downloaded only on a re-check.
+
 Dead targets are not removed from the list, so old and new runs stay comparable; they are marked
 in the `abroad` column instead.
 
@@ -229,7 +249,9 @@ Measure the server itself. **On the server** (needs `python3`; open the port in 
 bash freeze-check.sh serve 8080
 ```
 
-It prints the test file's address. **On a computer in Russia, VPN off:**
+It prints the test file's path with `YOUR_SERVER` in place of the address: the script does not look
+up or print the machine's own address. Put in the server's address or domain. **On a computer in
+Russia, VPN off:**
 
 ```bash
 bash freeze-check.sh url --wait http://YOUR_SERVER:8080/<token>/freeze-test.bin
@@ -256,7 +278,7 @@ ISPs intercept it.
    moving.
 6. **Keep a spare in another network.** A second server with a different network owner: the list
    changes, and a network that works today can be frozen tomorrow.
-7. **Re-check** every week or two: `scan --quick` takes half a minute.
+7. **Re-check** every week or two: `scan --quick` takes a few minutes.
 
 Short connections also pass, because the packet counter is per connection. But ~8 packets on
 mobile is too small to build a reliable link on.
