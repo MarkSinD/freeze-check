@@ -20,7 +20,9 @@ script should report, e.g. "expect:body" or "expect:ok+FLAKY". Runs until killed
   /cut-large 200 of 200 000 bytes, closes after 100 000                       -> ok (SLOW, curl rc 18)
   /echo-ru, /echo-foreign, /echo-v6, /echo-junk   fake "what is my IP" answers (documentation addresses)
   /ipinfo/country, /ipinfo/org, /ipinfo/<address>/country   fake ipinfo.io for the route check
-  silent TCP port, asked over https: accepts, never answers TLS             -> tls
+  silent TCP port, asked over https: accepts, never answers TLS   -> tcp_or_tls (curl 8 cannot tell)
+  garbage TLS port: answers a TLS hello with plain text            -> tls (curl rc 35)
+  /error-then-partial  403, then 100 000 of 100 010 bytes          -> check-targets: PARTIAL
   closed port                                                                -> tcp
   nonexistent.invalid                                                        -> dns
 
@@ -114,6 +116,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     self.stall()
                 else:
                     self.head(200, 300 * KB); self.wfile.write(blob(300 * KB))
+            elif p == "/error-then-partial":
+                # first a 403, then never the whole file: no attempt proves the file is intact
+                if n == 1:
+                    self.head(403, 1); self.wfile.write(b"x")
+                else:
+                    self.head(200, 100_010); self.wfile.write(blob(100_000)); self.close_connection = True
             elif p == "/zero-complete":
                 self.head(200, 0)
             elif p == "/cut-large":
@@ -162,6 +170,25 @@ def silent_tcp():
     return s.getsockname()[1]
 
 
+def garbage_tls():
+    """Accepts connections and answers a TLS hello with plain text: TLS fails with an error."""
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    s.listen(16)
+
+    def loop():
+        while True:
+            c, _ = s.accept()
+            try:
+                c.recv(4096)
+                c.sendall(b"HTTP/1.0 400 Bad Request\r\nContent-Length: 0\r\n\r\n")
+            except OSError:
+                pass
+            c.close()
+    threading.Thread(target=loop, daemon=True).start()
+    return s.getsockname()[1]
+
+
 def closed_port():
     s = socket.socket()
     s.bind(("127.0.0.1", 0))
@@ -179,7 +206,7 @@ def main():
     srv = Server(("127.0.0.1", 0), Handler)
     hp = srv.server_address[1]
     threading.Thread(target=srv.serve_forever, daemon=True).start()
-    tp, cp = silent_tcp(), closed_port()
+    tp, gp, cp = silent_tcp(), garbage_tls(), closed_port()
     base = f"http://127.0.0.1:{hp}"
     rows = [
         ("AS64500", "Test OK", "expect:ok", f"{base}/ok"),
@@ -194,7 +221,8 @@ def main():
         ("AS64505", "Test flaky", "expect:noreply+FLAKY", f"{base}/flaky"),
         ("AS64509", "Test empty file", "expect:empty+NONE", f"{base}/zero-complete"),
         ("AS64510", "Test cut file", "expect:ok+SLOW", f"{base}/cut-large"),
-        ("AS64506", "Test TLS", "expect:tls", f"https://127.0.0.1:{tp}/100.mb"),
+        ("AS64506", "Test TLS silent", "expect:tcp_or_tls", f"https://127.0.0.1:{tp}/100.mb"),
+        ("AS64511", "Test TLS error", "expect:tls", f"https://127.0.0.1:{gp}/100.mb"),
         ("AS64507", "Test closed", "expect:tcp", f"http://127.0.0.1:{cp}/100.mb"),
         ("AS64508", "Test DNS", "expect:dns", "https://nonexistent.invalid/100.mb"),
     ]
@@ -203,7 +231,7 @@ def main():
         f.write("asn\towner\tbrand\tcountry\turl\thome_ru\tmobile_ru\n")
         for asn, owner, brand, url in rows:
             f.write(f"{asn}\t{owner}\t{brand}\tLocal\t{url}\t-\t-\n")
-    print(f"fake-freeze: http 127.0.0.1:{hp}, silent tcp {tp}, closed {cp}; targets in {a.targets}", flush=True)
+    print(f"fake-freeze: http 127.0.0.1:{hp}, silent tcp {tp}, garbage tls {gp}, closed {cp}; targets in {a.targets}", flush=True)
     t0 = time.time()
     while not a.seconds or time.time() - t0 < a.seconds:
         time.sleep(1)

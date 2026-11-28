@@ -45,19 +45,30 @@ for f in data/2026-11/*.tsv; do
     fi
   else
     check "summary $f is read as a url/cdn result" grep -Eq '^[0-9]+ OK, [0-9]+ with problems' "$W/new.out"
+    if [ -n "$V1" ]; then
+      # v1 summarised url/cdn files with the awk program inside check_urls; take it from v1 itself
+      "$PY" -c 'import sys; t = open(sys.argv[1], encoding="utf-8").read(); t = t[t.index("check_urls() {"):]
+a = t.index("  awk -F\x27\\t\x27 \x27\n") + len("  awk -F\x27\\t\x27 \x27\n"); b = t.index("    }\x27 \"$OUT\"", a)
+open(sys.argv[2], "w", encoding="utf-8", newline="\n").write(t[a:b] + "    }\n")' "$V1" "$W/v1url.awk"
+      awk -F'\t' -f "$W/v1url.awk" "$f" > "$W/old.out"
+      n=$(wc -l < "$W/old.out")
+      check "summary $f starts with what v1 printed for it ($n lines)" \
+        bash -c '[ "$1" -gt 3 ] && head -n "$1" "$2" | cmp -s - "$3"' _ "$n" "$W/new.out" "$W/old.out"
+    fi
   fi
 done
 check "old research verdict ZERO is reported" grep -q 'Not counted above: 16 ZERO' \
   <(bash "$FC" summary data/2026-11/scan-eu-control.tsv)
 
 echo "== bench"
-"$PY" tests/fake-freeze.py --targets "$W/targets.tsv" --seconds 1200 > "$W/srv.log" 2>&1 &
+"$PY" tests/fake-freeze.py --targets "$W/targets.tsv" --seconds 3600 > "$W/srv.log" 2>&1 &
 SRV=$!
 for _ in $(seq 1 50); do [ -s "$W/targets.tsv" ] && break; sleep 0.2; done
 [ -s "$W/targets.tsv" ] || { cat "$W/srv.log"; echo "bench did not start"; exit 1; }
 cat "$W/srv.log"
 B=$(sed -n 's#.*\(http://127\.0\.0\.1:[0-9]*\)/ok.*#\1#p' "$W/targets.tsv" | head -1)
 CLOSED=$(sed -n 's/.*closed \([0-9]*\);.*/\1/p' "$W/srv.log")
+SILENT=$(sed -n 's/.*silent tcp \([0-9]*\),.*/\1/p' "$W/srv.log")
 N=$(grep -v '^#' "$W/targets.tsv" | tail -n +2 | grep -c .)
 
 echo "-- scan (retries on)"
@@ -67,7 +78,8 @@ R="$W/scan.tsv"
 check "first 7 columns unchanged" bash -c 'sed -n 2p "$1" | cut -f1-7 | grep -qx "$(printf "verdict\tbytes\tasn\towner\tbrand\tcountry\turl")"' _ "$R"
 check "new columns after url" bash -c 'sed -n 2p "$1" | cut -f8- | grep -qx "$(printf "stage\thttp\trc\tt_dns\tt_tcp\tt_tls\tt_first\tt_total\tipv\tredirects\ttries")"' _ "$R"
 check "header keeps country/label/date first" grep -Eq '^# freeze-check scan country=RU label=- date=[0-9TZ:-]+ v=2 ' "$R"
-for kv in "mode=full" "net=AS64496 Test Net PJSC" "link=-" "route=off" "proxy_env=" "tls=" "os=" "jobs=16" "retry=2"; do
+for kv in "mode=full" "net=AS64496 Test Net PJSC" "link=-" "route=off" "proxy_env=" "tls=" "os=" "jobs=16" "retry=2" \
+          "expected=$N" "missing=0" "missing_retries=0"; do
   check "header has $kv" grep -q "^# .* $kv" "$R"
 done
 check "every point has a row" bash -c '[ "$(grep -vc "^#\|^verdict" "$1")" -eq "$2" ]' _ "$R" "$N"
@@ -77,7 +89,7 @@ awk -F'\t' 'NR > 2 {
     printf "%s stage %-8s verdict %-6s tries %-4s http %s rc %-3s %s (%s)\n", res, $8, $1, $18, $9, $10, $7, $5
   }' "$R" | tee "$W/stages.txt"
 if grep -q '^FAIL' "$W/stages.txt"; then bad "every bench target got its expected stage"; else ok "every bench target got its expected stage"; fi
-for s in dns tcp tls noreply http empty body ok; do
+for s in dns tcp tcp_or_tls tls noreply http empty body ok; do
   check "stage $s seen" bash -c 'cut -f8 "$1" | grep -qx "$2"' _ "$R" "$s"
 done
 check "FLAKY shows 1/3" bash -c 'awk -F"\t" "\$1 == \"FLAKY\" && \$18 == \"1/3\"" "$1" | grep -q .' _ "$R"
@@ -87,14 +99,19 @@ check "301 keeps the old verdict PASS (error only in stage)" bash -c '[ "$(col "
 check "cut file: SLOW, rc 18" bash -c '[ "$(col "$1" /cut-large 1)/$(col "$1" /cut-large 10)" = SLOW/18 ]' _ "$R"
 check "ipv is only 4, 6 or -" bash -c '! awk -F"\t" "NR > 2 && \$16 !~ /^(4|6|-)\$/" "$1" | grep -q .' _ "$R"
 check "summary: error pages not counted as downloaded" \
-  grep -q '^15 points: 3 downloaded, 2 slow but alive, 1 frozen, 5 got nothing, 3 answered with an error or an empty file\.$' "$W/scan.out"
+  grep -q '^16 points: 3 downloaded, 2 slow but alive, 1 frozen, 6 got nothing, 3 answered with an error or an empty file, 1 flaky\.$' "$W/scan.out"
 check "summary: flaky line" grep -q '^1 flaky' "$W/scan.out"
 check "summary: stages line" grep -q 'Where the failed points stopped' "$W/scan.out"
 check "summary: error answers line, codes sorted" grep -q '^Answered with an error instead of the file: 2 point(s) (HTTP 301 x1, HTTP 403 x1)' "$W/scan.out"
 check "summary: empty file line" grep -q '^Answered with an empty file: 1 point' "$W/scan.out"
 check "summary: 15 networks line" grep -q 'networks from the article: did not download at all here: Hetzner (1 of 1)' "$W/scan.out"
-check "summary: comment line" grep -q '^freeze-check v2 | .* | AS64496 Test Net | тип не указан | full 15 | скачалось 6 | 15 сетей: не открылись 1 из 1 | обход: не проверялся$' "$W/scan.out"
+check "summary: comment line" grep -q '^freeze-check v2 | .* | AS64496 Test Net | тип не указан | full 16 | скачалось 6 | 15 сетей: не открылись 1 из 1 | обход: не проверялся$' "$W/scan.out"
 check "summary command re-reads a v2 file" bash -c 'FREEZE_TARGETS="$2" bash "$1" summary "$3" | grep -q "^freeze-check v2 |"' _ "$FC" "$W/targets.tsv" "$R"
+check "a complete file has no INCOMPLETE line" bash -c '! grep -q INCOMPLETE "$1"' _ "$W/scan.out"
+sed '1s/ missing=0 / missing=1 /' "$R" > "$W/inc1.tsv"
+check "a re-read file with missing points says INCOMPLETE" bash -c 'FREEZE_TARGETS="$2" bash "$1" summary "$3" | grep -q "^INCOMPLETE: 1 of"' _ "$FC" "$W/targets.tsv" "$W/inc1.tsv"
+sed '$d' "$R" > "$W/inc2.tsv"
+check "a re-read file with a lost row says INCOMPLETE" bash -c 'FREEZE_TARGETS="$2" bash "$1" summary "$3" | grep -q "^INCOMPLETE: 1 of $4 point"' _ "$FC" "$W/targets.tsv" "$W/inc2.tsv" "$N"
 
 if [ -n "$V1" ]; then
   echo "-- the verdict column is the same as in v1"
@@ -113,18 +130,40 @@ echo "-- connection refused stays tcp even if the port opens a moment later"
 FREEZE_SOURCE_ONLY=1 bash -c 'source "$1"; tcp_ms() { echo 5; }; export -f tcp_ms
   probe "$(printf "AS1\to\tb\tc\thttps://127.0.0.1:%s/x" "$2")"' _ "$FC" "$CLOSED" > "$W/rc7.tsv" 2>&1
 check "rc 7 with a later open port is still tcp" bash -c '[ "$(cut -f8,10 "$1")" = "$(printf "tcp\t7")" ]' _ "$W/rc7.tsv"
+for tc in 5 0; do
+  FREEZE_SOURCE_ONLY=1 MAXT=3 bash -c 'source "$1"; eval "tcp_ms() { echo $3; }"; export -f tcp_ms
+    probe "$(printf "AS1\to\tb\tc\thttps://127.0.0.1:%s/x" "$2")"' _ "$FC" "$SILENT" "$tc" > "$W/rc28-$tc.tsv" 2>&1
+done
+check "a timeout with TCP open now is tcp_or_tls, not tls" bash -c '[ "$(cut -f8,10 "$1")" = "$(printf "tcp_or_tls\t28")" ]' _ "$W/rc28-5.tsv"
+check "a timeout with TCP closed now is tcp" bash -c '[ "$(cut -f8,10 "$1")" = "$(printf "tcp\t28")" ]' _ "$W/rc28-0.tsv"
 
 echo "-- re-checks that give no result are not counted as success"
 printf 'NONE\t0\tAS1\to\tb\tc\thttp://127.0.0.1:1/x\ttcp\t000\t7\t1\t0\t0\t0\t2000\t-\t0\n' > "$W/miss.tsv"
 FREEZE_SOURCE_ONLY=1 bash -c 'source "$1"; RETRY=2; RETRY_PAUSE=0; export RETRY_PAUSE
-  probe() { :; }; export -f probe; retry_failed "$2" 2>/dev/null; echo "MISSING=$MISSING"' _ "$FC" "$W/miss.tsv" > "$W/miss.out"
+  probe() { :; }; export -f probe; retry_failed "$2" 2>/dev/null; echo "MISSING=$MISS_RETRY"' _ "$FC" "$W/miss.tsv" > "$W/miss.out"
 check "missing re-checks are reported" grep -q '^MISSING=2$' "$W/miss.out"
 check "missing re-checks do not make FLAKY" bash -c '[ "$(cut -f1,18 "$1")" = "$(printf "NONE\t1/1")" ]' _ "$W/miss.tsv"
+printf 'NONE\t0\tAS1\to\tb\tc\thttp://127.0.0.1:1/x\ttcp\t000\t7\t1\t0\t0\t0\t2000\t-\t0\n' > "$W/cut.tsv"
+FREEZE_SOURCE_ONLY=1 bash -c 'source "$1"; RETRY=2; RETRY_PAUSE=0; export RETRY_PAUSE
+  probe() { printf "PASS\t262144\tAS1\to\tb\tc\thttp://127.0.0.1:1/x\tok\t200\t0\n"; }; export -f probe
+  retry_failed "$2" 2>/dev/null; echo "MISSING=$MISS_RETRY"' _ "$FC" "$W/cut.tsv" > "$W/cut.out"
+check "a re-check line cut short is no result" grep -q '^MISSING=2$' "$W/cut.out"
+check "a re-check line cut short does not make FLAKY" bash -c '[ "$(cut -f1,18 "$1")" = "$(printf "NONE\t1/1")" ]' _ "$W/cut.tsv"
+FREEZE_SOURCE_ONLY=1 bash -c 'source "$1"
+  probe() { case $1 in *one*) printf "PASS\t262144\tAS1\to\tb\tc\thttp://x/one\tok\t200\t0\t1\n" ;; *) printf "PASS\t262144\tAS1\to\tb\tc\thttp://x/two\tok\t200\t0\t1\t1\t0\t2\t3\t4\t0\n" ;; esac; }
+  export -f probe; probe_list "$(printf "AS1\to\tb\tc\thttp://x/one\nAS1\to\tb\tc\thttp://x/two")" "$2" 2>/dev/null
+  echo "MISS=$MISS_POINTS EXPECTED=$EXPECTED"' _ "$FC" "$W/pl.tsv" > "$W/pl.out"
+check "a main-pass line cut short is dropped and counted" grep -q '^MISS=1 EXPECTED=2$' "$W/pl.out"
+check "only the whole main-pass line is kept" bash -c '[ "$(wc -l < "$1" | tr -d " ")" = 1 ] && grep -q "/two" "$1"' _ "$W/pl.tsv"
 
 echo "-- results that cannot be written stop the run before measuring"
 FREEZE_TARGETS="$W/targets.tsv" FREEZE_COUNTRY=RU bash "$FC" scan --no-ask --no-route-check --out "$W/nope/x.tsv" > "$W/nope.out" 2>&1
 check "unwritable --out exits with an error" test $? -eq 2
 check "unwritable --out prints no Results line" bash -c '! grep -q "^Results:" "$1"' _ "$W/nope.out"
+mkdir -p "$W/is-a-folder"
+FREEZE_TARGETS="$W/targets.tsv" FREEZE_COUNTRY=RU bash "$FC" scan --no-ask --no-route-check --out "$W/is-a-folder" > "$W/dir.out" 2>&1
+check "a folder as --out exits with an error" test $? -eq 2
+check "a folder as --out prints no Results line" bash -c '! grep -q "^Results:" "$1" && [ -z "$(ls -A "$2")" ]' _ "$W/dir.out" "$W/is-a-folder"
 
 echo "-- bypass check, country and network through the fake services"
 grep -E '^#|^asn|/ok	|/range	' "$W/targets.tsv" > "$W/t-ok.tsv"
@@ -137,6 +176,12 @@ check "route=direct for a Russian address" grep -q ' route=direct ' "$W/r-direct
 check "country and network from ipinfo" grep -q '^# freeze-check scan country=RU .* net=AS64496 Test Net PJSC ' "$W/r-direct.tsv"
 check "a label cannot fake route=split" bash -c '! grep -q "WARNING: part of your traffic" "$1" && grep -q "обход: нет" "$1"' _ "$W/r-direct.out"
 check "the label loses its =" grep -q ' label=week route:split date=' "$W/r-direct.tsv"
+sed '1s/ label=week route:split date=/ label=week date=old route=split date=/' "$W/r-direct.tsv" > "$W/oldlabel.tsv"
+sed '1s/ label=week route:split date=/ label=x date=2026-01-01T00:00:00Z v=2 mode=quick route=split date=/' "$W/r-direct.tsv" > "$W/fakedate.tsv"
+check "a label with a whole fake date= v=2 tail cannot fake split" \
+  bash -c 'grep -q "label=x date=2026-01-01T00:00:00Z v=2" "$3" && ! FREEZE_TARGETS="$2" bash "$1" summary "$3" | grep -q "WARNING: part of your traffic"' _ "$FC" "$W/t-ok.tsv" "$W/fakedate.tsv"
+check "an old-style label with date= and route= cannot fake split" \
+  bash -c 'grep -q "label=week date=old route=split" "$3" && ! FREEZE_TARGETS="$2" bash "$1" summary "$3" | grep -q "WARNING: part of your traffic"' _ "$FC" "$W/t-ok.tsv" "$W/oldlabel.tsv"
 run_route echo-foreign r-split x
 check "route=split for a foreign address" grep -q ' route=split ' "$W/r-split.tsv"
 check "split starts the summary with a warning" grep -q '^WARNING: part of your traffic' "$W/r-split.out"
@@ -149,6 +194,27 @@ check "the address seen by the echo service is never saved or printed" \
 FREEZE_TARGETS="$W/t-ok.tsv" FREEZE_IPINFO="$B/broken" FREEZE_TRACE="$B/trace" \
   bash "$FC" scan --no-ask --no-retry --no-route-check --out "$W/trace.tsv" > "$W/trace.out" 2>&1
 check "country falls back to the Cloudflare trace" grep -q '^# freeze-check scan country=RU .* net=unknown ' "$W/trace.tsv"
+
+echo "-- address check"
+for a in 1.2.3.4 255.255.255.255 ::1 2001:db8::1 1:2:3:4:5:6:7:8 ::ffff:1.2.3.4 1:2:3:4:5:6:1.2.3.4 \
+         ffff:ffff:ffff:ffff:ffff:ffff:255.255.255.255; do
+  check "is_ip accepts $a" bash -c 'FREEZE_SOURCE_ONLY=1; source "$1"; printf "%s\n" "$2" | is_ip' _ "$FC" "$a"
+done
+for a in face dead:beef 01.2.3.4 1.2.3.256 1.2.3 1::2::3 2001:db8:::1 1:2:3:4:5:6:7:8:9 ::ffff:1.2.3.999 \
+         1:2:3:4:5:6:7:1.2.3.4 12345::1 "1.2.3.4 x"; do
+  check "is_ip rejects $a" bash -c 'FREEZE_SOURCE_ONLY=1; source "$1"; ! printf "%s\n" "$2" | is_ip' _ "$FC" "$a"
+done
+
+echo "-- TLS library: a backend in brackets or only named in CURL_SSL_BACKEND is not used"
+mkdir -p "$W/fakebin"
+printf '#!/bin/sh\necho "curl 8.0.0 (x86_64-pc-linux-gnu) libcurl/8.0.0 OpenSSL/3.0.0 (Schannel) zlib/1.3"\n' > "$W/fakebin/curl"
+chmod +x "$W/fakebin/curl"
+tlsof() { PATH="$W/fakebin:$PATH" CURL_SSL_BACKEND=${1:-} FREEZE_SOURCE_ONLY=1 bash -c 'source "$1"; net_setup; echo "$TLS $FC_NOREVOKE"' _ "$FC"; }
+check "OpenSSL with Schannel in brackets: openssl, no --ssl-no-revoke" test "$(tlsof)" = "openssl 0"
+check "CURL_SSL_BACKEND=schannel on a curl built with it: schannel" test "$(tlsof schannel)" = "schannel 1"
+printf '#!/bin/sh\necho "curl 8.0.0 (x86_64-pc-linux-gnu) libcurl/8.0.0 OpenSSL/3.0.0 zlib/1.3"\n' > "$W/fakebin/curl"
+check "CURL_SSL_BACKEND=schannel on a curl without it: openssl" test "$(tlsof schannel)" = "openssl 0"
+rm -rf "$W/fakebin"
 
 echo "-- proxy from the environment is ignored, --use-proxy takes it"
 HTTPS_PROXY=http://127.0.0.1:9 HTTP_PROXY=http://127.0.0.1:9 ALL_PROXY=http://127.0.0.1:9 \
@@ -179,6 +245,11 @@ check "check-targets: cut file is PARTIAL" bash -c 'grep "/cut-large" "$1" | gre
 check "check-targets: freeze is FAIL-body" grep -q '^FAIL-body	' "$W/ct.tsv"
 check "check-targets: summary line" grep -Eq "^$N test files: [0-9]+ OK" "$W/ct.out"
 check "check-targets: 8 at a time by default" grep -q ' jobs=8 ' "$W/ct.tsv"
+printf 'asn\towner\tbrand\tcountry\turl\thome_ru\tmobile_ru\tabroad\n' > "$W/one.tsv"
+printf 'AS1\tTest\tTest\tLocal\t%s/error-then-partial\t-\t-\tPASS\n' "$B" >> "$W/one.tsv"
+FREEZE_COUNTRY=FI FREEZE_TARGETS="$W/one.tsv" RETRY_PAUSE=0 bash "$FC" check-targets --out "$W/partial-control.tsv" > "$W/partial-control.out" 2>&1
+check "check-targets: no whole file in three attempts is PARTIAL, not FLAKY" \
+  bash -c 'awk -F"\t" "NR == 3" "$1" | grep -q "^PARTIAL	"' _ "$W/partial-control.tsv"
 
 echo "-- real targets.tsv"
 check "435 targets" bash -c '[ "$(grep -v "^#" targets.tsv | tail -n +2 | grep -c .)" -eq 435 ]'

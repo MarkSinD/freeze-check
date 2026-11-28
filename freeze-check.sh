@@ -70,7 +70,7 @@ URL_COLS="verdict bytes try url stage http rc t_dns t_tcp t_tls t_first t_total 
 
 # Header fields; filled by prepare() and the commands.
 C="" NET=unknown LINK=- ROUTE=off MODE=- RETRY_H=- DATE="" TLS=unknown OS=other PROXY_ENV=no
-USE_PROXY=0 FC_PROXY=0 FC_NOREVOKE=0 MISSING=0
+USE_PROXY=0 FC_PROXY=0 FC_NOREVOKE=0 EXPECTED=0 MISS_POINTS=0 MISS_RETRY=0 FC_PART="" SAVED=0
 
 die() { echo "freeze-check: $*" >&2; exit 2; }
 cols() { echo "$*" | tr ' ' '\t'; }
@@ -79,8 +79,10 @@ cols() { echo "$*" | tr ' ' '\t'; }
 start_work() {
   FC_WORK=$(mktemp -d 2>/dev/null) || die "cannot create a temporary folder"
   export FC_WORK
-  trap 'rm -rf "$FC_WORK"' EXIT
-  trap 'echo >&2; echo "Interrupted: nothing was saved." >&2; exit 130' INT TERM
+  FC_PART="" SAVED=0
+  trap 'rm -rf "$FC_WORK"; [ -n "$FC_PART" ] && rm -f "$FC_PART"' EXIT
+  trap 'echo >&2; if [ "$SAVED" = 1 ]; then echo "Interrupted; the results were already saved: $OUT" >&2;
+        else echo "Interrupted: nothing was saved." >&2; fi; exit 130' INT TERM
 }
 tmpf() { if [ -n "${FC_WORK:-}" ]; then mktemp "$FC_WORK/t.XXXXXX"; else mktemp; fi; }
 
@@ -99,6 +101,7 @@ curlx() {
 # above 64 KB. FROZEN: stopped after 1 B..64 KB. NONE: nothing arrived.
 # stage, where it stopped (checked in this order):
 #   dns      no address (t_dns and t_tcp both 0)     tcp      address found, connection did not open
+#   tcp_or_tls  https timed out before TLS finished; whether TCP opened is unknown (see below)
 #   tls      connection opened, TLS did not finish  noreply  request sent, no answer at all
 #   http     the server answered, but not 200/206   empty    the server sent a complete, empty file
 #   body     headers came, the body stopped (the freeze)   ok   PASS or SLOW
@@ -137,10 +140,17 @@ probe() {
     }')
   local v st http rc2 tdns ttcp ttls tfirst ttotal ipv red
   IFS=$'\t' read -r v st http rc2 tdns ttcp ttls tfirst ttotal ipv red <<<"$r"
-  # curl 8 reports t_tcp = 0 also when TCP opened but TLS did not finish. Unless curl said the
-  # connection itself failed (rc 7), check with one more, plain TCP connection to the same host and
-  # port; if it opens, this attempt most likely stopped in TLS. Its times are not mixed in.
-  if [ "$st" = tcp ] && [ "$hs" = 1 ] && [ "$rc2" != 7 ] && [ "$(tcp_ms "$url")" -gt 0 ]; then st=tls; fi
+  # curl 8 reports t_tcp = 0 also when TCP opened but TLS did not finish, so for https "tcp" is not
+  # certain. A TLS error (rc 35, 56) means the connection was there: tls. A failed connection (rc 7)
+  # stays tcp. A timeout cannot tell the two apart; if one more, plain TCP connection to the same
+  # host and port opens now, the stage is tcp_or_tls, otherwise tcp. Its times are not mixed in.
+  if [ "$st" = tcp ] && [ "$hs" = 1 ]; then
+    case $rc2 in
+      35|56) st=tls ;;
+      7) ;;
+      *) [ "$(tcp_ms "$url")" -gt 0 ] && st=tcp_or_tls ;;
+    esac
+  fi
   printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$v" "${got:-0}" \
     "$asn" "$owner" "$brand" "$country" "$url" "$st" "$http" "$rc2" "$tdns" "$ttcp" "$ttls" "$tfirst" "$ttotal" "$ipv" "$red"
 }
@@ -176,17 +186,41 @@ network() {
   if echo "$o" | grep -Eq '^AS[0-9]+'; then echo "$o"; else echo unknown; fi
 }
 
-# A full IPv4 or IPv6 address (read from stdin, so the value never shows in a process list).
+# A valid IPv4 or IPv6 address (read from stdin, so the value never shows in a process list).
+# IPv4: four decimal octets 0-255 without leading zeros. IPv6: 8 groups of 1-4 hex digits, or fewer
+# with exactly one "::", optionally ending in an IPv4 address that counts as two groups.
 is_ip() {
   LC_ALL=C awk '
-    /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/ {
-      split($0, p, "."); for (i = 1; i <= 4; i++) if (length(p[i]) > 3 || p[i] + 0 > 255) exit 1
-      exit 0 }
-    /^[0-9a-fA-F:.]+$/ {
-      if (length($0) > 45 || index($0, ":") == 0 || gsub(/:/, ":") < 2 || gsub(/:::/, ":::") > 0) exit 1
-      n = split($0, g, ":"); for (i = 1; i <= n; i++) if (length(g[i]) > 4 && g[i] !~ /\./) exit 1
-      exit 0 }
-    { exit 1 }'
+    function v4(s,   p, i) {
+      if (split(s, p, ".") != 4) return 0
+      for (i = 1; i <= 4; i++)
+        if (p[i] !~ /^[0-9]+$/ || length(p[i]) > 3 || (length(p[i]) > 1 && substr(p[i], 1, 1) == "0") || p[i] + 0 > 255) return 0
+      return 1
+    }
+    function groups(t,   a, n, i) {          # number of hex groups in t, -1 if one is bad
+      if (t == "") return 0
+      n = split(t, a, ":")
+      for (i = 1; i <= n; i++) if (a[i] !~ /^[0-9a-fA-F]+$/ || length(a[i]) > 4) return -1
+      return n
+    }
+    function v6(s,   dc, last, extra, l, r, nl, nr, x) {
+      if (s !~ /^[0-9a-fA-F:.]+$/ || length(s) > 45 || index(s, ":") == 0 || index(s, ":::")) return 0
+      x = s; dc = gsub(/::/, "", x)
+      if (dc > 1) return 0
+      extra = 0
+      if (index(s, ".")) {
+        last = s; sub(/.*:/, "", last)
+        if (!v4(last)) return 0
+        s = substr(s, 1, length(s) - length(last)); extra = 2
+        if (s !~ /::$/) { if (s ~ /[0-9a-fA-F]:$/) s = substr(s, 1, length(s) - 1); else return 0 }
+      }
+      if (dc) { l = substr(s, 1, index(s, "::") - 1); r = substr(s, index(s, "::") + 2) } else { l = s; r = "" }
+      nl = groups(l); nr = groups(r)
+      if (nl < 0 || nr < 0) return 0
+      return dc ? (nl + nr + extra <= 7) : (nl + nr + extra == 8)
+    }
+    NR == 1 { exit !(v4($0) || v6($0)) }
+    END { if (NR == 0) exit 1 }'
 }
 
 # Bypass check. The freeze lets the first few KB through, and "what is my IP" answers are ~20 bytes,
@@ -241,7 +275,12 @@ net_setup() {
     *OpenSSL*|*BoringSSL*|*quictls*|*AWS-LC*) TLS=openssl ;; *GnuTLS*) TLS=gnutls ;;
     *mbedTLS*) TLS=mbedtls ;; *wolfSSL*) TLS=wolfssl ;; *rustls*) TLS=rustls ;; *) TLS=unknown ;;
   esac
-  case ${CURL_SSL_BACKEND:-} in [Ss][Cc][Hh][Aa][Nn][Nn][Ee][Ll]) TLS=schannel ;; esac
+  # CURL_SSL_BACKEND picks another built-in backend, but only one that this curl really has.
+  local all; all=$(curl -V 2>/dev/null | head -n 1)
+  case ${CURL_SSL_BACKEND:-} in
+    [Ss][Cc][Hh][Aa][Nn][Nn][Ee][Ll]) case $all in *Schannel*) TLS=schannel ;; esac ;;
+    [Oo][Pp][Ee][Nn][Ss][Ss][Ll]) case $all in *OpenSSL*) TLS=openssl ;; esac ;;
+  esac
   if [ "$TLS" = schannel ]; then FC_NOREVOKE=1; else FC_NOREVOKE=0; fi
   case $(uname -s 2>/dev/null) in
     Linux*) OS=linux ;; Darwin*) OS=macos ;; MINGW*|MSYS*|CYGWIN*) OS=windows ;; *) OS=other ;;
@@ -309,26 +348,38 @@ default_out() {
     mkdir -p "$HERE/results" || die "cannot create $HERE/results"
     OUT="$HERE/results/$1-$(date -u +%Y%m%d-%H%M).tsv"
   fi
-  local d; d=$(dirname "$OUT")
+  local d t; d=$(dirname "$OUT")
   [ -d "$d" ] || die "folder '$d' does not exist (--out)"
-  [ -w "$d" ] || die "cannot write to '$d' (--out)"
+  [ -d "$OUT" ] && die "'$OUT' is a folder; give a file name (--out)"
+  t=$(mktemp "$OUT.part.XXXXXX" 2>/dev/null) || die "cannot write to '$d' (--out)"
+  rm -f "$t"
 }
 
-# Save stdin to $OUT through a temporary file next to it, so a failed write never looks like a result.
-write_out() {
-  local tmp="$OUT.part$$"
-  if cat > "$tmp" && mv -f "$tmp" "$OUT"; then return 0; fi
-  rm -f "$tmp"; die "could not write $OUT"
+# Save a finished file as $OUT: copy it next to $OUT first, then rename, so a failed write never
+# looks like a result. Runs in the main shell (not in a pipeline), so a failure stops the command.
+save_out() {
+  [ -d "$OUT" ] && die "'$OUT' is a folder; give a file name (--out)"
+  FC_PART=$(mktemp "$OUT.part.XXXXXX" 2>/dev/null) || die "could not write next to $OUT"
+  if cat "$1" > "$FC_PART" && mv -f "$FC_PART" "$OUT"; then FC_PART="" SAVED=1; return 0; fi
+  rm -f "$FC_PART"; FC_PART=""
+  die "could not save $OUT (is it open in another program?)"
 }
+
+# A probe line is used only if it is whole: 17 fields, a known verdict and stage, numeric bytes and
+# HTTP code. A line cut short (a killed worker) counts as no result.
+ROWOK='function rowok() { return NF == 17 && $1 ~ /^(PASS|SLOW|FROZEN|NONE)$/ && $2 ~ /^[0-9]+$/ &&
+  $8 ~ /^(dns|tcp|tcp_or_tls|tls|noreply|http|empty|body|ok)$/ && $9 ~ /^[0-9][0-9][0-9]$/ }'
 
 # Re-check every point of a probe file that did not download, RETRY more times, RETRY_JOBS at a time.
-# Appends the tries column: failed attempts / attempts that gave a result. A point becomes FLAKY only
-# if one of its re-checks really downloaded; its other columns stay those of the first attempt.
-# Re-checks that gave no result at all are added to MISSING.
+# Appends the tries column: failed attempts / attempts that gave a whole result. A point becomes
+# FLAKY only if one of its re-checks really downloaded; its other columns stay those of the first
+# attempt. Re-checks that gave no whole result are counted in MISS_RETRY.
+# strict=1 (check-targets): only a whole file (PASS) counts as downloaded; a point that only ever
+# came partly (SLOW) is marked PARTIAL in the verdict field.
 retry_failed() {
-  local f=$1 r fail n i extra=0
+  local f=$1 strict=${2:-0} r fail n i extra=0
   r=$(tmpf)
-  fail=$(awk -F'\t' '$8 != "ok"' "$f" | cut -f3-7)
+  fail=$(awk -F'\t' -v strict="$strict" '!($8 == "ok" && (!strict || $1 == "PASS"))' "$f" | cut -f3-7)
   n=$(printf '%s\n' "$fail" | grep -c .)
   if [ "$RETRY" -gt 0 ] && [ "$n" -gt 0 ]; then
     echo "Re-checking $n point(s) that did not download: $RETRY more time(s), $RETRY_JOBS at a time..."
@@ -338,39 +389,52 @@ retry_failed() {
     done
     extra=$RETRY
   fi
-  FC_RF=$r FC_MISS="$f.miss" awk -F'\t' -v OFS='\t' -v extra="$extra" '
-    FILENAME == ENVIRON["FC_RF"] { if (NF < 8) next; seen[$7]++; if ($8 == "ok") ok[$7]++; else bad[$7]++; next }
+  FC_RF=$r FC_MISS="$f.miss" awk -F'\t' -v OFS='\t' -v extra="$extra" -v strict="$strict" "$ROWOK"'
+    function good() { return $8 == "ok" && (!strict || $1 == "PASS") }
+    BEGIN { rf = ENVIRON["FC_RF"] }
+    FNR == 1 && FILENAME != rf { fp++ }
+    fp == 1 && FILENAME != rf { if (!good()) want[$7] = 1; next }
+    FILENAME == rf { if (!rowok() || !($7 in want)) next
+                     seen[$7]++; if (good()) ok[$7]++; else { bad[$7]++; if ($8 == "ok") part[$7]++ }; next }
     {
-      if ($8 == "ok") { print $0, "0/1"; next }
+      if (good()) { print $0, "0/1"; next }
       if (seen[$7] < extra) miss += extra - seen[$7]
       if (ok[$7] > 0) $1 = "FLAKY"
+      else if (strict && ($8 == "ok" || part[$7] > 0)) $1 = "PARTIAL"
       print $0, (1 + bad[$7]) "/" (1 + seen[$7])
     }
-    END { print miss + 0 > ENVIRON["FC_MISS"] }' "$r" "$f" > "$f.t" && mv "$f.t" "$f" ||
+    END { print miss + 0 > ENVIRON["FC_MISS"] }' "$f" "$r" "$f" > "$f.t" && mv "$f.t" "$f" ||
     die "could not merge the re-checks"
   n=$(cat "$f.miss" 2>/dev/null); rm -f "$r" "$f.miss"
   if [ "${n:-0}" -gt 0 ]; then
-    MISSING=$((MISSING + n))
+    MISS_RETRY=$((MISS_RETRY + n))
     echo "WARNING: $n re-check(s) gave no result; those points are counted as not re-checked." >&2
   fi
 }
 
-# Run the probes of one list, JOBS at a time. Counts points that gave no result into MISSING.
+# Run the probes of one list, JOBS at a time. Keeps only whole result lines; points without one are
+# counted in MISS_POINTS. Sets EXPECTED.
 probe_list() {
   local list=$1 out=$2 n got
   n=$(printf '%s\n' "$list" | grep -c .)
-  printf '%s\n' "$list" | grep . | tr '\n' '\0' | xargs -0 -P "$JOBS" -n 1 bash -c 'probe "$1"' _ > "$out"
-  got=$(awk -F'\t' 'NF >= 17' "$out" | wc -l | tr -d ' ')
+  EXPECTED=$n
+  printf '%s\n' "$list" | grep . | tr '\n' '\0' | xargs -0 -P "$JOBS" -n 1 bash -c 'probe "$1"' _ > "$out.all"
+  awk -F'\t' "$ROWOK"' rowok() && !seen[$7]++' "$out.all" > "$out"
+  rm -f "$out.all"
+  got=$(wc -l < "$out" | tr -d ' ')
   if [ "$got" -lt "$n" ]; then
-    MISSING=$((MISSING + n - got))
-    echo "WARNING: $((n - got)) of $n point(s) gave no result." >&2
+    MISS_POINTS=$((n - got))
+    echo "WARNING: $MISS_POINTS of $n point(s) gave no result." >&2
   fi
 }
 
+# Header tail that records how complete the run was, so a shared file carries the warning too.
+completeness() { echo "expected=$EXPECTED missing=$MISS_POINTS missing_retries=$MISS_RETRY"; }
+
 finish() {
-  if [ "$MISSING" -gt 0 ]; then
+  if [ $((MISS_POINTS + MISS_RETRY)) -gt 0 ]; then
     echo
-    echo "INCOMPLETE: $MISSING measurement(s) gave no result. Repeat the run before sharing it." >&2
+    echo "INCOMPLETE: $MISS_POINTS point(s) and $MISS_RETRY re-check(s) gave no result. Repeat the run before sharing it." >&2
     exit 1
   fi
 }
@@ -392,7 +456,8 @@ cmd_scan() {
   probe_list "$list" "$raw"
   retry_failed "$raw"
   ask_link
-  { header scan; cols "$SCAN_COLS tries"; cat "$raw"; } | write_out
+  { echo "$(header scan) $(completeness)"; cols "$SCAN_COLS tries"; cat "$raw"; } > "$raw.out"
+  save_out "$raw.out"
   summary "$OUT"
   echo
   echo "Results: $OUT (they stay on your computer; no IP address of yours inside)."
@@ -412,9 +477,17 @@ summary() {
 # an error page or an empty answer is not the file.
 scan_summary() {
   FC_REF=$TARGETS awk -F'\t' -v nets="$NETS15" '
-    function hv(k,   s) {      # header field after date= (free text before it cannot fake one)
-      s = hdr; if (!match(s, / date=/)) return ""
-      s = substr(s, RSTART)
+    # v2 header fields are read only from the fixed tail that starts at the last " date=<UTC> v=",
+    # so free text before it (an old label) cannot fake one.
+    function tail(   s, p, q) {
+      s = hdr; p = 0
+      while (match(s, / date=[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z v=/)) {
+        q = p + RSTART; s = substr(s, RSTART + 1); p = q }
+      return p ? substr(hdr, p) : ""
+    }
+    function hv(k,   s) {
+      if (!tdone) { tl = tail(); tdone = 1 }
+      s = tl
       if (!match(s, " " k "=")) return ""
       s = substr(s, RSTART + RLENGTH)
       if (match(s, / [a-z_]+=/)) s = substr(s, 1, RSTART - 1)
@@ -466,7 +539,7 @@ scan_summary() {
         print "proxy and VPN apps, then repeat. / Похоже, часть трафика идёт в обход: такой замер не показывает фильтр провайдера."
       }
       printf "\n%d points: %d downloaded, %d slow but alive, %d frozen, %d got nothing", points, cnt["PASS"], cnt["SLOW"], cnt["FROZEN"], cnt["NONE"]
-      if (v2) printf ", %d answered with an error or an empty file", cnt["ERR"]
+      if (v2) printf ", %d answered with an error or an empty file, %d flaky", cnt["ERR"], cnt["FLAKY"]
       print "."
       if (cnt["FLAKY"])
         printf "%d flaky: failed at first, downloaded on a retry (FLAKY, not counted as failed).\n", cnt["FLAKY"]
@@ -502,8 +575,8 @@ scan_summary() {
       if (s != "") printf "Not counted above: %s (older research format; ZERO = nothing arrived).\n", s
       if (v2) {
         s = ""
-        split("dns tcp tls noreply http empty body", so, " ")
-        for (i = 1; i <= 7; i++) if (stg[so[i]]) s = s (s ? ", " : "") so[i] " " stg[so[i]]
+        nso = split("dns tcp tcp_or_tls tls noreply http empty body", so, " ")
+        for (i = 1; i <= nso; i++) if (stg[so[i]]) s = s (s ? ", " : "") so[i] " " stg[so[i]]
         if (s != "") printf "Where the failed points stopped (column stage): %s.\n", s
         if (stg["http"]) {
           for (i = 2; i <= nhc; i++) for (j = i; j > 1 && hcl[j] + 0 < hcl[j - 1] + 0; j--) { t = hcl[j]; hcl[j] = hcl[j - 1]; hcl[j - 1] = t }
@@ -539,6 +612,11 @@ scan_summary() {
         print "\nLine for a comment (no IP inside) / строка для комментария:"
         printf "freeze-check v2 | %s | %s | %s | %s %d | скачалось %d | %d сетей: не открылись %s | обход: %s\n",
                substr(hv("date"), 1, 10), net, lk, hv("mode"), points, okpts, n15, n15s, rt
+        mp = hv("missing") + 0; mr = hv("missing_retries") + 0; ex = hv("expected")
+        if (mp > 0 || mr > 0 || (ex != "" && points < ex + 0)) {
+          printf "\nINCOMPLETE: %d of %s point(s) and %d re-check(s) gave no result. Repeat the run before sharing it.\n",
+                 (ex != "" && ex - points > mp) ? ex - points : mp, (ex != "" ? ex : "?"), mr
+        }
       }
     }' "$1"
 }
@@ -580,7 +658,7 @@ url_summary() {
       print "NOTHING = no data: the freeze (common on mobile) or the site is down; check the URL from abroad."
       if (v2) {
         print "HTTP ERR = the server answered with an error or a redirect instead of the file: not the freeze."
-        print "[...] = where failed attempts stopped: dns, tcp, tls, noreply, http + code, empty, body (the freeze)."
+        print "[...] = where failed attempts stopped: dns, tcp, tcp_or_tls, tls, noreply, http + code, empty, body (the freeze)."
       }
     }' "$1"
 }
@@ -603,7 +681,9 @@ check_urls() {
     done
   done
   ask_link
-  { header "$kind"; cols "$URL_COLS"; cat "$raw"; } | write_out
+  EXPECTED=$(( $# * TRIES ))
+  { echo "$(header "$kind") $(completeness)"; cols "$URL_COLS"; cat "$raw"; } > "$raw.out"
+  save_out "$raw.out"
   echo
   url_summary "$OUT"
   echo
@@ -642,14 +722,15 @@ cmd_check_targets() {
   echo "Checking that all $n test files are still there, from ${C:-unknown}, $JOBS at a time..."
   raw=$(tmpf)
   probe_list "$list" "$raw"
-  retry_failed "$raw"
+  retry_failed "$raw" 1
   {
-    echo "# freeze-check check-targets country=${C:-?} date=$DATE v=$VERSION proxy_env=$PROXY_ENV tls=$TLS os=$OS jobs=$JOBS retry=$RETRY_H"
+    echo "# freeze-check check-targets country=${C:-?} date=$DATE v=$VERSION proxy_env=$PROXY_ENV tls=$TLS os=$OS jobs=$JOBS retry=$RETRY_H $(completeness)"
     cols "status http bytes stage tries asn owner brand country url listed"
     FC_REF=$TARGETS awk -F'\t' -v OFS='\t' '
       BEGIN { ref = ENVIRON["FC_REF"]; while ((getline l < ref) > 0) { if (l ~ /^#|^asn\t/) continue; sub(/\r$/, "", l); split(l, f, "\t"); ab[f[5]] = (f[8] == "" ? "-" : f[8]) } }
       {
         if ($1 == "FLAKY") s = "FLAKY"
+        else if ($1 == "PARTIAL") s = "PARTIAL"
         else if ($8 == "ok") s = ($1 == "PASS") ? "OK" : "PARTIAL"
         else if ($9 ~ /^3/) s = "REDIRECT"
         else if ($8 == "http") s = "DEAD-" $9
@@ -657,7 +738,8 @@ cmd_check_targets() {
         else s = "FAIL-" $8
         print s, $9, $2, $8, $NF, $3, $4, $5, $6, $7, ($7 in ab ? ab[$7] : "-")
       }' "$raw" | sort -t "$(printf '\t')" -k1,1 -k6,6
-  } | write_out
+  } > "$raw.out"
+  save_out "$raw.out"
   echo
   awk -F'\t' -v day="${DATE%%T*}" '
     /^#|^status\t/ { next }

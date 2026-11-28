@@ -48,8 +48,11 @@ did not download is re-checked twice more, 4 at a time, so the time depends on t
 home internet a quick scan takes a few minutes and a full one about 10, while on mobile, with
 hundreds of failures, the re-checks can add tens of minutes. `--no-retry` turns them off. Results go
 to `results/` next to the script, and the script tells you when the VPN can go back on. Stopping a
-scan (Ctrl+C) saves nothing. If some measurements gave no result at all, the file is saved, but the
-script ends with `INCOMPLETE` and an error code: repeat such a run before sharing it.
+scan (Ctrl+C) before the file is written saves nothing, and the script says so. If some
+measurements gave no result at all, the file is saved, but the script ends with `INCOMPLETE` and an
+error code; the same count goes into the file's header, and `summary` repeats the warning when the
+file is opened again. Repeat such a run before sharing it. If the results file cannot be written (a
+folder, a file open in another program), the script ends with an error and prints no `Results:`.
 
 Country, network (operator) and mode are recorded automatically. At the end the script asks one
 question: is this a home, mobile (or phone hotspot) or office connection. Answering is optional:
@@ -145,13 +148,15 @@ go direct. If such a variable is set, the script says so in one line and records
 The first line is the header:
 
 ```text
-# freeze-check scan country=RU label=- date=2026-12-01T18:00:00Z v=2 mode=quick net=AS12389 PJSC Rostelecom link=home route=direct proxy_env=no tls=openssl os=linux jobs=16 retry=2
+# freeze-check scan country=RU label=- date=2026-12-01T18:00:00Z v=2 mode=quick net=AS12389 PJSC Rostelecom link=home route=direct proxy_env=no tls=openssl os=linux jobs=16 retry=2 expected=205 missing=0 missing_retries=0
 ```
 
 `country`, `label` and `date` keep their places; the new fields follow `date`: format version `v`,
 `mode` (`quick` or `full`), `net` (number and name from ipinfo.io, no address), connection type
 `link` (`home`, `mobile`, `office` or `-`), `route` (above), `proxy_env`, curl's TLS library `tls`,
-`os`, parallel downloads `jobs` and re-check count `retry`. `net` holds spaces: a field ends where
+`os`, parallel downloads `jobs`, re-check count `retry`, and how complete the run was: `expected`
+(points planned), `missing` (points without a result) and `missing_retries` (re-checks without a
+result). `net` holds spaces: a field ends where
 the next ` key=` starts. An `=` in `label` becomes `:`, so a note cannot pass for another field.
 
 Then the table. The first seven columns are those of version 1: `verdict bytes asn owner brand
@@ -163,7 +168,7 @@ country url`. New columns follow:
 | `http` | the server's status code, `000` = no answer |
 | `rc` | curl's exit code |
 | `t_dns`, `t_tcp`, `t_tls`, `t_first`, `t_total` | milliseconds since the request started: address found, connection open, TLS done, first byte, end. 0 = the step did not happen or took under 0.5 ms |
-| `ipv` | 4 or 6, `-` = unknown (no connection). The server address is not kept |
+| `ipv` | 4 or 6, `-` = curl did not report the server address (this happens even with an open connection, e.g. on a TLS error). The address itself is not kept |
 | `redirects` | redirects curl followed (the scan follows none, so 0; a redirect shows as `stage=http`) |
 | `tries` | failed attempts of all attempts: `0/1` downloaded at once, `3/3` never, `1/3` one failure of three (`FLAKY`) |
 
@@ -171,7 +176,8 @@ country url`. New columns follow:
 |---|---|
 | `dns` | no address, or no DNS answer |
 | `tcp` | address found, the connection did not open |
-| `tls` | the connection opened, TLS did not finish. The freeze on mobile often looks like this, but so does a server that does not speak TLS. curl 8 then reports `t_tcp` = 0, so the script opens one more short TCP connection to the same port: if it opens and curl did not report a failed connection (code 7), the stage is `tls`. That connection's times are not put in the row |
+| `tcp_or_tls` | an https request timed out before TLS finished, and it is unknown whether TCP opened: curl 8 reports `t_tcp` = 0 in both cases. The script opens one more short TCP connection to the same port: if it opens now, the stage is `tcp_or_tls`, otherwise `tcp`. In a frozen network the TCP handshake passes, so there it is almost surely a stalled TLS, but the script cannot prove it. The second connection's times are not put in the row |
+| `tls` | the connection opened and TLS failed with an error (curl code 35 or 56) or, on an old curl, did not finish. A server that does not speak TLS looks the same |
 | `noreply` | request sent, no answer at all |
 | `http` | the server answered with an error or a redirect instead of the file: 403 and 451 usually mean the service itself is closed to Russia, 404 or 301 a dead test file. Not the freeze; the summary lists these on a separate line |
 | `empty` | the server answered 200 with a complete, empty file. Not the freeze: a broken test file |
@@ -192,8 +198,9 @@ summary is computed the old way.
 When curl on Windows uses Schannel, the script adds `--ssl-no-revoke`: Schannel's certificate
 revocation check often fails and would otherwise look like a block.
 
-Print the summary of a saved result again, version 1 files included (for `url` and `cdn` results,
-a summary by URL):
+Print the summary of a saved result again, version 1 files included. For `url` and `cdn` results it
+is the summary by URL, the same version 1 printed for them; version 2 files add stages and error
+answers:
 
 ```bash
 bash freeze-check.sh summary results/scan-20261201-1800.tsv
@@ -228,9 +235,10 @@ It downloads 8 files at a time (`JOBS=4 bash freeze-check.sh check-targets` for 
 VPN, 16 parallel downloads of all 435 files can overload the tunnel and show false DNS and TLS
 failures. A target that fails, repeat before marking it.
 
-Statuses: `OK` = all 256 KB or the whole file arrived; `PARTIAL` = more than 64 KB, then it stopped;
-`REDIRECT`; `DEAD-code` = a server error; `EMPTY` = an empty file; `FAIL-stage` = did not download,
-with the same stage as in a scan; `FLAKY` = downloaded only on a re-check.
+Statuses: `OK` = all 256 KB or the whole file arrived; `PARTIAL` = no attempt brought the whole
+file, but one brought more than 64 KB; `REDIRECT`; `DEAD-code` = a server error; `EMPTY` = an empty
+file; `FAIL-stage` = did not download, with the same stage as in a scan; `FLAKY` = the whole file
+came only on a re-check. Unlike a scan, a re-check counts here only with the whole file.
 
 Dead targets are not removed from the list, so old and new runs stay comparable; they are marked
 in the `abroad` column instead.
