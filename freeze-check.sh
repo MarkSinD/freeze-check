@@ -26,7 +26,7 @@
 #   --use-proxy       allow the proxy settings from the environment (NO_PROXY still applies)
 #   --label TEXT      free-form note saved in the results
 #
-# Needs: bash, curl. Works in Linux, macOS and Git Bash on Windows.
+# Needs: bash and curl 7.63 or newer. Works in Linux, macOS and Git Bash on Windows.
 # Privacy: nothing is uploaded anywhere; the results stay with you and hold no IP address of yours.
 # Asked over the network besides the test files: ipinfo.io (your country and network name; for
 # `owner`, the address you give), cloudflare.com/cdn-cgi/trace if ipinfo is silent, ident.me and
@@ -70,10 +70,21 @@ URL_COLS="verdict bytes try url stage http rc t_dns t_tcp t_tls t_first t_total 
 
 # Header fields; filled by prepare() and the commands.
 C="" NET=unknown LINK=- ROUTE=off MODE=- RETRY_H=- DATE="" TLS=unknown OS=other PROXY_ENV=no
-USE_PROXY=0 FC_PROXY=0 FC_NOREVOKE=0 EXPECTED=0 MISS_POINTS=0 MISS_RETRY=0 FC_PART="" SAVED=0
+USE_PROXY=0 FC_PROXY=0 FC_NOREVOKE=0 CURLV=unknown EXPECTED=0 MISS_POINTS=0 MISS_RETRY=0 FC_PART="" SAVED=0
 
 die() { echo "freeze-check: $*" >&2; exit 2; }
 cols() { echo "$*" | tr ' ' '\t'; }
+
+# The measurement reads curl's timings through -w '%{stderr}...', which curl has since 7.63.0. An
+# older curl would print them into the downloaded bytes and every verdict would be wrong, so stop.
+need_curl() {
+  command -v curl >/dev/null 2>&1 || die "curl is not installed"
+  local v; v=$(curl -V 2>/dev/null | head -n 1 | awk '{ print $2 }' | tr -cd '0-9A-Za-z.-')
+  CURLV=${v:-unknown}
+  if ! printf '%s\n' "$v" | awk -F. '{ exit !($1 > 7 || ($1 == 7 && $2 >= 63)) }'; then
+    die "curl 7.63 or newer is needed, yours is '${v:-unknown}'. Update curl and run again."
+  fi
+}
 
 # Temporary files live in one folder per run, removed on exit, Ctrl+C included.
 start_work() {
@@ -81,7 +92,9 @@ start_work() {
   export FC_WORK
   FC_PART="" SAVED=0
   trap 'rm -rf "$FC_WORK"; [ -n "$FC_PART" ] && rm -f "$FC_PART"' EXIT
-  trap 'echo >&2; if [ "$SAVED" = 1 ]; then echo "Interrupted; the results were already saved: $OUT" >&2;
+  trap 'echo >&2; if [ "$SAVED" = 1 ]; then
+          echo "Interrupted; the results were already saved: $OUT" >&2
+          echo "To see the summary: bash freeze-check.sh summary FILE" >&2
         else echo "Interrupted: nothing was saved." >&2; fi; exit 130' INT TERM
 }
 tmpf() { if [ -n "${FC_WORK:-}" ]; then mktemp "$FC_WORK/t.XXXXXX"; else mktemp; fi; }
@@ -115,7 +128,10 @@ probe() {
            -w "$WFMT" "$url" 2>"$wf"; echo $? > "$rcf"; } | head -c "$LIMIT" | wc -c | tr -d ' ')
   rc=$(cat "$rcf" 2>/dev/null); w=$(tail -n 1 "$wf" 2>/dev/null); rm -f "$rcf" "$wf"
   case $url in [Hh][Tt][Tt][Pp][Ss]://*) hs=1 ;; *) hs=0 ;; esac
-  r=$(printf '%s\n' "$w" | LC_ALL=C awk -F'|' -v got="${got:-0}" -v rc="${rc:-1}" -v hs="$hs" \
+  # A URL with a literal address needs no DNS, so its failure is never "dns", whatever the timer says.
+  local lit=0 host=${url#*://}; host=${host%%/*}; host=${host##*@}
+  case $host in \[*) lit=1 ;; *[!0-9.:]*) ;; *.*.*.*) lit=1 ;; esac
+  r=$(printf '%s\n' "$w" | LC_ALL=C awk -F'|' -v got="${got:-0}" -v rc="${rc:-1}" -v hs="$hs" -v lit="$lit" \
         -v lim="$LIMIT" -v slow="$SLOW_MIN" '
     function ms(x) { return int(x * 1000 + 0.5) }
     { http = $1; d = $2 + 0; c = $3 + 0; a = $4 + 0; f = $5 + 0; t = $6 + 0; ip = $7; red = $8 }
@@ -127,7 +143,7 @@ probe() {
       else if (got >= slow) v = "SLOW"
       else if (got > 0) v = "FROZEN"
       else v = "NONE"
-      if (d == 0 && c == 0) st = "dns"          # raw seconds: a numeric address still gets ~0.04 ms
+      if (d == 0 && c == 0 && !lit) st = "dns"   # raw seconds, not rounded milliseconds
       else if (c == 0) st = "tcp"
       else if (hs && a == 0) st = "tls"
       else if (http == "000" && got == 0) st = "noreply"
@@ -255,7 +271,8 @@ parse_opts() {
       --quick) QUICK=1 ;;
       --label) LABEL=${2:-}; shift ;;
       --out) OUT=${2:-}; shift ;;
-      --tries) TRIES=${2:-3}; shift ;;
+      --tries) TRIES=${2:-3}; shift
+               case $TRIES in ''|*[!0-9]*|0) die "--tries needs a number from 1" ;; esac ;;
       --no-retry) RETRY=0 ;;
       --no-route-check) ROUTE_CHECK=0 ;;
       --no-ask) ASK=0 ;;
@@ -311,6 +328,7 @@ need_russia() {
 
 # Everything a measurement needs before it starts. Sets C NET ROUTE DATE and the net_setup facts.
 prepare() {
+  need_curl
   net_setup
   case $PROXY_ENV in
     yes) echo "A proxy is set in your environment (HTTPS_PROXY/HTTP_PROXY/ALL_PROXY). Ignoring it: connecting directly." ;;
@@ -323,6 +341,11 @@ prepare() {
   else ROUTE=off; fi
   DATE=$(date -u +%FT%TZ)
   echo "Country: ${C:-unknown}. Network: $NET. Bypass check: $ROUTE."
+  if [ "$ROUTE" = split ] && [ "$C" = RU ]; then
+    echo "WARNING: a server in Hetzner sees a non-Russian address: part of your traffic goes around the filter"
+    echo "(VPN rules on the router, a proxy, a VPN app with split routing). The scan will run, but it will not"
+    echo "show your ISP filter. Better stop (Ctrl+C), turn the bypass off and start again."
+  fi
 }
 
 # The label is free text; "=" would let it pass for another header field, so it becomes ":".
@@ -368,7 +391,8 @@ save_out() {
 # A probe line is used only if it is whole: 17 fields, a known verdict and stage, numeric bytes and
 # HTTP code. A line cut short (a killed worker) counts as no result.
 ROWOK='function rowok() { return NF == 17 && $1 ~ /^(PASS|SLOW|FROZEN|NONE)$/ && $2 ~ /^[0-9]+$/ &&
-  $8 ~ /^(dns|tcp|tcp_or_tls|tls|noreply|http|empty|body|ok)$/ && $9 ~ /^[0-9][0-9][0-9]$/ }'
+  $8 ~ /^(dns|tcp|tcp_or_tls|tls|noreply|http|empty|body|ok)$/ && $9 ~ /^[0-9][0-9][0-9]$/ }
+'
 
 # Re-check every point of a probe file that did not download, RETRY more times, RETRY_JOBS at a time.
 # Appends the tries column: failed attempts / attempts that gave a whole result. A point becomes
@@ -381,11 +405,16 @@ retry_failed() {
   r=$(tmpf)
   fail=$(awk -F'\t' -v strict="$strict" '!($8 == "ok" && (!strict || $1 == "PASS"))' "$f" | cut -f3-7)
   n=$(printf '%s\n' "$fail" | grep -c .)
-  if [ "$RETRY" -gt 0 ] && [ "$n" -gt 0 ]; then
+  # Nothing downloaded at all in a real-sized run: the connection is down or DNS is dead. Re-checking
+  # hundreds of points would only take half an hour to say the same.
+  if [ "$RETRY" -gt 0 ] && [ "$n" -ge 20 ] && [ "$n" -eq "$(grep -c . "$f")" ]; then
+    echo "WARNING: nothing downloaded at all ($n points). Check that the connection works. Re-checks are skipped." >&2
+    RETRY_H=skipped
+  elif [ "$RETRY" -gt 0 ] && [ "$n" -gt 0 ]; then
     echo "Re-checking $n point(s) that did not download: $RETRY more time(s), $RETRY_JOBS at a time..."
     for i in $(seq 1 "$RETRY"); do
       printf '%s\n' "$fail" | grep . | tr '\n' '\0' |
-        xargs -0 -P "$RETRY_JOBS" -n 1 bash -c 'sleep "$RETRY_PAUSE"; probe "$1"' _ >> "$r"
+        xargs -0 -P "$RETRY_JOBS" -n 1 "${BASH:-bash}" -c 'sleep "$RETRY_PAUSE"; probe "$1"' _ >> "$r"
     done
     extra=$RETRY
   fi
@@ -413,12 +442,13 @@ retry_failed() {
 }
 
 # Run the probes of one list, JOBS at a time. Keeps only whole result lines; points without one are
-# counted in MISS_POINTS. Sets EXPECTED.
+# counted in MISS_POINTS. Sets EXPECTED. The workers are started with the bash that runs this script
+# ($BASH): another bash on PATH may not read the exported functions (Apple's 3.2 names them its own way).
 probe_list() {
   local list=$1 out=$2 n got
   n=$(printf '%s\n' "$list" | grep -c .)
   EXPECTED=$n
-  printf '%s\n' "$list" | grep . | tr '\n' '\0' | xargs -0 -P "$JOBS" -n 1 bash -c 'probe "$1"' _ > "$out.all"
+  printf '%s\n' "$list" | grep . | tr '\n' '\0' | xargs -0 -P "$JOBS" -n 1 "${BASH:-bash}" -c 'probe "$1"' _ > "$out.all"
   awk -F'\t' "$ROWOK"' rowok() && !seen[$7]++' "$out.all" > "$out"
   rm -f "$out.all"
   got=$(wc -l < "$out" | tr -d ' ')
@@ -429,7 +459,8 @@ probe_list() {
 }
 
 # Header tail that records how complete the run was, so a shared file carries the warning too.
-completeness() { echo "expected=$EXPECTED missing=$MISS_POINTS missing_retries=$MISS_RETRY"; }
+# The curl version goes last: what the stages tls and tcp_or_tls can tell depends on it.
+completeness() { echo "expected=$EXPECTED missing=$MISS_POINTS missing_retries=$MISS_RETRY curl=$CURLV"; }
 
 finish() {
   if [ $((MISS_POINTS + MISS_RETRY)) -gt 0 ]; then
@@ -455,9 +486,15 @@ cmd_scan() {
   raw=$(tmpf)
   probe_list "$list" "$raw"
   retry_failed "$raw"
-  ask_link
+  # Save first, ask second: Ctrl+C at the question must not lose the scan.
+  LINK=-
   { echo "$(header scan) $(completeness)"; cols "$SCAN_COLS tries"; cat "$raw"; } > "$raw.out"
   save_out "$raw.out"
+  ask_link
+  if [ "$LINK" != - ]; then
+    { echo "$(header scan) $(completeness)"; cols "$SCAN_COLS tries"; cat "$raw"; } > "$raw.out"
+    save_out "$raw.out"
+  fi
   summary "$OUT"
   echo
   echo "Results: $OUT (they stay on your computer; no IP address of yours inside)."
@@ -467,8 +504,12 @@ cmd_scan() {
 
 # Summary of a saved file: scan files by network, url/cdn files by URL.
 summary() {
-  if grep -v '^#' "$1" | head -n 1 | grep -q "^verdict	bytes	try	url"; then url_summary "$1"
-  else scan_summary "$1"; fi
+  case $(grep -v '^#' "$1" | head -n 1 | cut -f1-4 | tr '\t' ' ') in
+    "verdict bytes try url") url_summary "$1" ;;
+    "verdict bytes asn owner") scan_summary "$1" ;;
+    "status http bytes stage") die "this is a check-targets file: it lists its problems itself, open it as a table" ;;
+    *) die "not a freeze-check results file: $1" ;;
+  esac
 }
 
 # Per-network verdict: BLOCKED if every point failed, OK if none did, MIXED otherwise.
@@ -511,9 +552,13 @@ scan_summary() {
       st = v2 ? $(col["stage"]) : ""
       good = v2 ? (st == "ok" || $1 == "FLAKY") : ($1 == "PASS" || $1 == "SLOW")
       bad = v2 ? !good : ($1 == "FROZEN" || $1 == "NONE")
-      total[$3]++; if (bad) nbad[$3]++
-      name[$3] = $4
-      if (!index(brands[$3], $5)) brands[$3] = brands[$3] (brands[$3] ? ", " : "") $5
+      dead = (v2 && hasab && !good && abroad[$7] != "" && abroad[$7] != "PASS")
+      if (dead) ndead++
+      else {
+        total[$3]++; if (bad) nbad[$3]++
+        name[$3] = $4
+        if (!index(brands[$3], $5)) brands[$3] = brands[$3] (brands[$3] ? ", " : "") $5
+      }
       points++
       if (!v2) cnt[$1]++
       else if ($1 == "FLAKY") cnt["FLAKY"]++
@@ -521,7 +566,7 @@ scan_summary() {
       else cnt[$1]++
       if (!($1 in known)) unk[$1]++
       h = home[$7]
-      if (h != "" && h != "-") {
+      if (h != "" && h != "-" && !dead) {
         hb = (h == "FROZEN" || h == "NONE")
         if (hb != bad) diff[++nd] = sprintf("  %-6s here, %-6s in our test: %s (%s, %s)", $1, h, $5, $6, $4)
       }
@@ -533,7 +578,14 @@ scan_summary() {
       if (!hasab || abroad[$7] == "PASS") { ut[$3]++; if (good) ug[$3]++ }
     }
     END {
-      if (hv("route") == "split") {
+      isv2 = (hv("v") == "2"); rt = hv("route"); cc = ""
+      if (isv2 && match(hdr, / country=[^ ]*/)) cc = substr(hdr, RSTART + 9, RLENGTH - 9)
+      abroadrun = (isv2 && cc ~ /^[A-Z][A-Z]$/ && cc != "RU")
+      if (isv2 && cc !~ /^[A-Z][A-Z]$/)
+        print "\nNOTE: the script could not tell which country this run was made from (the lookups did not answer)."
+      if (abroadrun) {
+        printf "\nNOTE: this run was made from %s, not from Russia: it does not show a Russian filter.\n", cc
+      } else if (rt == "split") {
         print "\nWARNING: part of your traffic seems to go around the filter (route=split): a server in Hetzner"
         print "saw a non-Russian address. Such a run does not show your ISP filter. Check the router, system"
         print "proxy and VPN apps, then repeat. / Похоже, часть трафика идёт в обход: такой замер не показывает фильтр провайдера."
@@ -585,6 +637,7 @@ scan_summary() {
           print "mean the service itself is closed to Russia, 404 or a redirect means a dead test file (column verdict keeps the v1 value)."
         }
         if (stg["empty"]) printf "Answered with an empty file: %d point(s). Not the freeze: the test file is broken.\n", stg["empty"]
+        if (ndead) printf "Left out of the network lists above: %d test file(s) that fail from abroad too (dead servers, not the filter).\n", ndead
       }
       np = 0; nb = 0; names = ""
       for (i = 1; i <= n15; i++) {
@@ -594,10 +647,13 @@ scan_summary() {
       if (np) printf "\nThe %d networks from the article: did not download at all here: %s (%d of %d)\n", n15, (nb ? names : "none"), nb, np
       if (hasab) {
         nab = 0; for (a in ut) if (!ug[a]) nab++
-        printf "Not downloaded here, but downloading from abroad (our control, Finland, 2026-11-25): %d networks\n", nab
-        if (nab <= 1) print "That looks like a run through a foreign exit (VPN, proxy, corporate network), not a Russian filter."
+        printf "Not downloaded here, but downloading from abroad (our control, Finland, 2026-11-25): %d network(s)\n", nab
+        if (nab <= 1 && !abroadrun && rt != "split") {
+          if (rt == "direct") print "Almost nothing failed, and a server in Hetzner saw a Russian address: this connection looks unfiltered."
+          else print "Almost nothing failed: either this connection is not filtered, or the run went through a foreign exit (VPN, proxy, corporate network)."
+        }
       }
-      if (hv("v") == "2") {
+      if (isv2) {
         net = hv("net")
         if (net == "" || net == "unknown") net = "сеть ?"
         else {
@@ -607,8 +663,8 @@ scan_summary() {
           gsub(/^ +| +$/, "", n2); gsub(/  +/, " ", n2); net = n2
         }
         lk = hv("link"); lk = (lk == "home") ? "дом" : (lk == "mobile") ? "мобильный" : (lk == "office") ? "офис" : "тип не указан"
-        rt = hv("route"); rt = (rt == "direct") ? "нет" : (rt == "split") ? "да" : (rt == "off") ? "не проверялся" : "не ясно"
-        n15s = (np == n15) ? nb : nb " из " np
+        rt = abroadrun ? "замер не из России" : (rt == "direct") ? "нет" : (rt == "split") ? "да" : (rt == "off") ? "не проверялся" : "не ясно"
+        n15s = (np == n15) ? nb : (np == 0) ? "нет в списке" : nb " из " np
         print "\nLine for a comment (no IP inside) / строка для комментария:"
         printf "freeze-check v2 | %s | %s | %s | %s %d | скачалось %d | %d сетей: не открылись %s | обход: %s\n",
                substr(hv("date"), 1, 10), net, lk, hv("mode"), points, okpts, n15, n15s, rt
@@ -680,10 +736,15 @@ check_urls() {
         "$(echo "$r" | cut -f8-)" >> "$raw"
     done
   done
-  ask_link
   EXPECTED=$(( $# * TRIES ))
+  LINK=-
   { echo "$(header "$kind") $(completeness)"; cols "$URL_COLS"; cat "$raw"; } > "$raw.out"
   save_out "$raw.out"
+  ask_link
+  if [ "$LINK" != - ]; then
+    { echo "$(header "$kind") $(completeness)"; cols "$URL_COLS"; cat "$raw"; } > "$raw.out"
+    save_out "$raw.out"
+  fi
   echo
   url_summary "$OUT"
   echo
@@ -712,7 +773,9 @@ cmd_check_targets() {
   [ -f "$TARGETS" ] || die "no target list at $TARGETS"
   default_out "check-targets"
   start_work
+  need_curl
   net_setup
+  [ "$PROXY_ENV" = yes ] && echo "A proxy is set in your environment (HTTPS_PROXY/HTTP_PROXY/ALL_PROXY). Ignoring it: connecting directly."
   C=$(country) DATE=$(date -u +%FT%TZ) MODE=check JOBS=${JOBS_ENV:-8}
   if [ "$RETRY" -gt 0 ]; then RETRY_H=$RETRY; else RETRY_H=off; fi
   [ "$C" = RU ] && echo "Note: this connection exits in Russia. Run check-targets from abroad: here frozen networks look dead."
@@ -726,12 +789,12 @@ cmd_check_targets() {
   {
     echo "# freeze-check check-targets country=${C:-?} date=$DATE v=$VERSION proxy_env=$PROXY_ENV tls=$TLS os=$OS jobs=$JOBS retry=$RETRY_H $(completeness)"
     cols "status http bytes stage tries asn owner brand country url listed"
-    FC_REF=$TARGETS awk -F'\t' -v OFS='\t' '
+    FC_REF=$TARGETS awk -F'\t' -v OFS='\t' -v lim="$LIMIT" '
       BEGIN { ref = ENVIRON["FC_REF"]; while ((getline l < ref) > 0) { if (l ~ /^#|^asn\t/) continue; sub(/\r$/, "", l); split(l, f, "\t"); ab[f[5]] = (f[8] == "" ? "-" : f[8]) } }
       {
         if ($1 == "FLAKY") s = "FLAKY"
         else if ($1 == "PARTIAL") s = "PARTIAL"
-        else if ($8 == "ok") s = ($1 == "PASS") ? "OK" : "PARTIAL"
+        else if ($8 == "ok") s = ($1 != "PASS") ? "PARTIAL" : ($2 + 0 >= lim) ? "OK" : "SHORT"
         else if ($9 ~ /^3/) s = "REDIRECT"
         else if ($8 == "http") s = "DEAD-" $9
         else if ($8 == "empty") s = "EMPTY"
@@ -759,7 +822,8 @@ cmd_check_targets() {
       }
       if (nk) { print "\nMarked as failing in targets.tsv, but downloading now:"; for (i = 1; i <= nk; i++) print back[i] }
       if (!nb) print "All test files are in place."
-      print "\nOK = the whole 256 KB (or the whole smaller file) arrived. PARTIAL = more than 64 KB, then it stopped."
+      print "\nOK = the whole 256 KB arrived. SHORT = a complete answer under 256 KB: not the test file, they are"
+      print "all bigger. PARTIAL = more than 64 KB, then it stopped."
     }' "$OUT"
   echo
   echo "Results: $OUT"
@@ -768,6 +832,7 @@ cmd_check_targets() {
 
 cmd_owner() {
   [ $# -ge 1 ] || die "usage: freeze-check.sh owner IP|HOST"
+  need_curl
   net_setup
   local ip=$1
   if ! echo "$ip" | grep -Eq '^[0-9.]+$|:'; then
@@ -800,6 +865,7 @@ cmd_serve() {
   [ "$port" = "80" ] && echo "Warning: some Russian ISPs intercept port 80; use another port."
   local tok; SERVE_DIR=$(mktemp -d); tok=$(head -c 12 /dev/urandom | od -An -tx1 | tr -d ' \n')
   mkdir -p "$SERVE_DIR/$tok"
+  : > "$SERVE_DIR/index.html"      # an empty front page instead of a listing that shows the token
   head -c 2097152 /dev/urandom > "$SERVE_DIR/$tok/freeze-test.bin"
   python3 -m http.server "$port" --bind 0.0.0.0 --directory "$SERVE_DIR" >/dev/null 2>&1 &
   SERVE_PID=$!

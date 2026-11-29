@@ -16,9 +16,10 @@ body:
     attributes:
       label: Output / вывод скрипта
       description: |
-        Paste the summary the script printed (the end, with the line "freeze-check v2 | ..."),
-        or attach the results file from results/.
-        Вставьте сводку (конец вывода со строкой «freeze-check v2 | ...») или приложите файл из results/.
+        Paste the summary the script printed (the end, with the line "freeze-check v2 | ...").
+        To attach the results file from results/, use the last text field below: this one takes text only.
+        Вставьте сводку (конец вывода со строкой «freeze-check v2 | ...»). Файл из results/ приложите
+        в последнем текстовом поле ниже: это поле принимает только текст.
       render: text
     validations:
       required: true
@@ -75,7 +76,8 @@ body:
   - type: textarea
     id: notes
     attributes:
-      label: Anything unusual? / что-то необычное?
+      label: Anything unusual? The results file / что-то необычное? Файл результатов
+      description: You can drag the file from results/ here. / Сюда можно перетащить файл из results/.
   - type: checkboxes
     id: checks
     attributes:

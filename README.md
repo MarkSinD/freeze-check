@@ -14,7 +14,8 @@ own server.
 
 - About 430 points in about 200 networks: public test files of hosting providers, verified from
   the EU.
-- Needs only `bash` and `curl`: Linux, macOS, Git Bash on Windows.
+- Needs only `bash` and `curl` 7.63 or newer: Linux, macOS, Git Bash on Windows. With an older curl
+  the script stops and says so: its verdicts would be wrong.
 - **The result stays with you and holds no IP address.** Nothing is uploaded: the script prints
   text and saves a file, and you decide whether to share it.
 - Besides the test files the script asks ipinfo.io (country and network name of your connection;
@@ -23,6 +24,9 @@ own server.
   is given a host name. These services see your address like any website you open. The script itself
   never writes or prints your address. `url` saves the URLs you give exactly as given: if one is the
   address of your own device, it ends up in the file.
+- The file and the one-line result hold the name of your connection's network as ipinfo.io knows it
+  (for example `AS12389 Rostelecom`). For an office connection that may be the company's name: look
+  at the line before you publish it.
 
 ## Download
 
@@ -51,13 +55,15 @@ to `results/` next to the script, and the script tells you when the VPN can go b
 scan (Ctrl+C) before the file is written saves nothing, and the script says so. If some
 measurements gave no result at all, the file is saved, but the script ends with `INCOMPLETE` and an
 error code; the same count goes into the file's header, and `summary` repeats the warning when the
-file is opened again. Repeat such a run before sharing it. If the results file cannot be written (a
+file is opened again. Repeat such a run before sharing it. If nothing at all downloaded in the main
+pass (no connection, or DNS does not work), the re-checks are skipped and the script says to check
+the connection. If the results file cannot be written (a
 folder, a file open in another program), the script ends with an error and prints no `Results:`.
 
 Country, network (operator) and mode are recorded automatically. At the end the script asks one
 question: is this a home, mobile (or phone hotspot) or office connection. Answering is optional:
 Enter skips it, `--no-ask` turns it off. The question is asked only when the script runs in a
-terminal.
+terminal. The file is already saved by then, so Ctrl+C at the question does not lose the result.
 
 Ordinary sites on Cloudflare and other CDNs (each URL 3 times):
 
@@ -65,7 +71,9 @@ Ordinary sites on Cloudflare and other CDNs (each URL 3 times):
 bash freeze-check.sh cdn --wait
 ```
 
-Start of the output on our home connection (November 2026):
+Start of the output on our home connection (November 2026, version 1 of the script; version 2
+also says in the first line how many points answered with an error and how many downloaded only on
+a re-check):
 
 ```text
 437 points: 378 downloaded, 0 slow but alive, 52 frozen, 7 got nothing.
@@ -84,7 +92,8 @@ BLOCKED networks (17) - every point there failed:
 - `NONE`: nothing arrived. On mobile this is usually the same freeze: the limit is below one TLS
   handshake.
 - `SLOW`: data flows, slowly. Not a freeze.
-- `FLAKY`: failed at first, downloaded on a retry. Noise, not the freeze.
+- `FLAKY`: failed at first, downloaded on a retry. The summary does not count it as a failure: most
+  often it is a random glitch, not the freeze.
 - At the end it lists points where your result differs from our November 2026 measurement, then:
   where the failed points stopped; which of the article's 15 networks did not download at all;
   how many networks failed here although they download from abroad; and a one-line result.
@@ -93,14 +102,20 @@ The end of the output looks like this:
 
 ```text
 The 15 networks from the article: did not download at all here: OVH, GTHost, HostPapa, ... (15 of 15)
-Not downloaded here, but downloading from abroad (our control, Finland, 2026-11-25): 17 networks
+Not downloaded here, but downloading from abroad (our control, Finland, 2026-11-25): 17 network(s)
 
 Line for a comment (no IP inside) / строка для комментария:
 freeze-check v2 | 2026-12-01 | AS12389 Rostelecom | дом | quick 205 | скачалось 182 | 15 сетей: не открылись 15 | обход: нет
 ```
 
-If only 0 or 1 network fails here while downloading from abroad, the script warns: that is what a
-run through a foreign exit (VPN, proxy, corporate network) looks like, not a Russian ISP filter.
+If only 0 or 1 network fails here while downloading from abroad, the script says so separately.
+When the bypass check saw a Russian exit (`route=direct`), it says the connection looks unfiltered.
+When the bypass check gave no answer or was off, it says both explanations are possible: no filter,
+or a run through a foreign exit (VPN, proxy, corporate network). A run that was not made from Russia
+is called that in the first line of the summary.
+
+Points that fail both here and from abroad (dead test servers) are kept out of the BLOCKED and MIXED
+network lists; the summary gives their number on a separate line.
 
 **Share your result.** Two ways, both without IP addresses:
 
@@ -108,8 +123,8 @@ run through a foreign exit (VPN, proxy, corporate network) looks like, not a Rus
   comment under the article. It holds the date, network, connection type, mode, how much downloaded,
   the 15-network result and whether there was a bypass. Add your region if you like.
 - **The GitHub form.** Open the [form](https://github.com/MarkSinD/freeze-check/issues/new?template=freeze-check-result.yml)
-  and paste the output or attach the file from `results/`. Mode, network and date come from the
-  output; no need to type them.
+  and paste the output or attach the file from `results/`. Mode, network and date are already in
+  the output; no need to type them.
 
 This turns one person's measurement into a shared table.
 
@@ -135,8 +150,11 @@ Limits: the check only tells which exit one network, Hetzner, saw. It does not s
 is set up or where the rest of the traffic goes: if other networks go around the filter while
 Hetzner goes direct, it says `direct`. The address returned by ident.me or 2ip.io must be a real
 IPv4 or IPv6 address, otherwise the result is `unknown`; it reaches ipinfo.io through curl's
-standard input, not the command line, so it never shows in the process list. ident.me and 2ip.io see your address like any website; if
-you do not want that, run with `--no-route-check`.
+standard input, not the command line, so it never shows in the process list. ident.me and 2ip.io
+see your address like any website; if you do not want that, run with `--no-route-check`.
+
+If the check says `split` on a Russian connection, the script warns before the scan starts: better
+stop it, turn the bypass off and start again.
 
 Proxies from the environment (`HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY`) are not used: all requests
 go direct. If such a variable is set, the script says so in one line and records `proxy_env=yes`.
@@ -148,7 +166,7 @@ go direct. If such a variable is set, the script says so in one line and records
 The first line is the header:
 
 ```text
-# freeze-check scan country=RU label=- date=2026-12-01T18:00:00Z v=2 mode=quick net=AS12389 PJSC Rostelecom link=home route=direct proxy_env=no tls=openssl os=linux jobs=16 retry=2 expected=205 missing=0 missing_retries=0
+# freeze-check scan country=RU label=- date=2026-12-01T18:00:00Z v=2 mode=quick net=AS12389 PJSC Rostelecom link=home route=direct proxy_env=no tls=openssl os=linux jobs=16 retry=2 expected=205 missing=0 missing_retries=0 curl=8.5.0
 ```
 
 `country`, `label` and `date` keep their places; the new fields follow `date`: format version `v`,
@@ -156,7 +174,8 @@ The first line is the header:
 `link` (`home`, `mobile`, `office` or `-`), `route` (above), `proxy_env`, curl's TLS library `tls`,
 `os`, parallel downloads `jobs`, re-check count `retry`, and how complete the run was: `expected`
 (points planned), `missing` (points without a result) and `missing_retries` (re-checks without a
-result). `net` holds spaces: a field ends where
+result). Last comes `curl`, the curl version: what the stages `tls` and `tcp_or_tls` can tell
+depends on it (see the table below). `net` holds spaces: a field ends where
 the next ` key=` starts. An `=` in `label` becomes `:`, so a note cannot pass for another field.
 
 Then the table. The first seven columns are those of version 1: `verdict bytes asn owner brand
@@ -235,7 +254,8 @@ It downloads 8 files at a time (`JOBS=4 bash freeze-check.sh check-targets` for 
 VPN, 16 parallel downloads of all 435 files can overload the tunnel and show false DNS and TLS
 failures. A target that fails, repeat before marking it.
 
-Statuses: `OK` = all 256 KB or the whole file arrived; `PARTIAL` = no attempt brought the whole
+Statuses: `OK` = all 256 KB arrived; `SHORT` = a complete answer under 256 KB, so not the test
+file (they are all bigger); `PARTIAL` = no attempt brought the whole
 file, but one brought more than 64 KB; `REDIRECT`; `DEAD-code` = a server error; `EMPTY` = an empty
 file; `FAIL-stage` = did not download, with the same stage as in a scan; `FLAKY` = the whole file
 came only on a re-check. Unlike a scan, a re-check counts here only with the whole file.

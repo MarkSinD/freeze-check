@@ -79,7 +79,7 @@ check "first 7 columns unchanged" bash -c 'sed -n 2p "$1" | cut -f1-7 | grep -qx
 check "new columns after url" bash -c 'sed -n 2p "$1" | cut -f8- | grep -qx "$(printf "stage\thttp\trc\tt_dns\tt_tcp\tt_tls\tt_first\tt_total\tipv\tredirects\ttries")"' _ "$R"
 check "header keeps country/label/date first" grep -Eq '^# freeze-check scan country=RU label=- date=[0-9TZ:-]+ v=2 ' "$R"
 for kv in "mode=full" "net=AS64496 Test Net PJSC" "link=-" "route=off" "proxy_env=" "tls=" "os=" "jobs=16" "retry=2" \
-          "expected=$N" "missing=0" "missing_retries=0"; do
+          "expected=$N" "missing=0" "missing_retries=0" "curl=[0-9][0-9.]*$"; do
   check "header has $kv" grep -q "^# .* $kv" "$R"
 done
 check "every point has a row" bash -c '[ "$(grep -vc "^#\|^verdict" "$1")" -eq "$2" ]' _ "$R" "$N"
@@ -245,11 +245,82 @@ check "check-targets: cut file is PARTIAL" bash -c 'grep "/cut-large" "$1" | gre
 check "check-targets: freeze is FAIL-body" grep -q '^FAIL-body	' "$W/ct.tsv"
 check "check-targets: summary line" grep -Eq "^$N test files: [0-9]+ OK" "$W/ct.out"
 check "check-targets: 8 at a time by default" grep -q ' jobs=8 ' "$W/ct.tsv"
+check "check-targets: a complete answer under 256 KB is SHORT, not OK" bash -c 'grep "/small" "$1" | grep -q "^SHORT	200	10240	"' _ "$W/ct.tsv"
 printf 'asn\towner\tbrand\tcountry\turl\thome_ru\tmobile_ru\tabroad\n' > "$W/one.tsv"
 printf 'AS1\tTest\tTest\tLocal\t%s/error-then-partial\t-\t-\tPASS\n' "$B" >> "$W/one.tsv"
 FREEZE_COUNTRY=FI FREEZE_TARGETS="$W/one.tsv" RETRY_PAUSE=0 bash "$FC" check-targets --out "$W/partial-control.tsv" > "$W/partial-control.out" 2>&1
 check "check-targets: no whole file in three attempts is PARTIAL, not FLAKY" \
   bash -c 'awk -F"\t" "NR == 3" "$1" | grep -q "^PARTIAL	"' _ "$W/partial-control.tsv"
+
+echo "-- an old curl stops the run instead of giving wrong verdicts"
+mkdir -p "$W/oldcurl"
+printf '#!/bin/sh\necho "curl 7.61.1 (x86_64-redhat-linux-gnu) libcurl/7.61.1 OpenSSL/1.1.1k zlib/1.2.11"\n' > "$W/oldcurl/curl"
+chmod +x "$W/oldcurl/curl"
+PATH="$W/oldcurl:$PATH" FREEZE_TARGETS="$W/t-ok.tsv" FREEZE_COUNTRY=RU bash "$FC" scan --no-ask --no-route-check --out "$W/oldcurl.tsv" > "$W/oldcurl.out" 2>&1
+check "curl 7.61 exits with an error" test $? -eq 2
+check "curl 7.61 is named in the message" grep -q "curl 7.63 or newer is needed, yours is '7.61.1'" "$W/oldcurl.out"
+check "curl 7.61 leaves no results file" test ! -e "$W/oldcurl.tsv"
+printf '#!/bin/sh\necho "curl 7.63.0 (x86_64-pc-linux-gnu) libcurl/7.63.0 OpenSSL/1.1.1"\n' > "$W/oldcurl/curl"
+check "curl 7.63 is accepted" bash -c 'PATH="$2:$PATH" FREEZE_SOURCE_ONLY=1; source "$1"; need_curl' _ "$FC" "$W/oldcurl"
+rm -rf "$W/oldcurl"
+
+echo "-- workers run in the bash that runs the script, not in another bash from PATH"
+mkdir -p "$W/fakebash"
+printf '#!/bin/sh\nexit 9\n' > "$W/fakebash/bash"
+chmod +x "$W/fakebash/bash"
+PATH="$W/fakebash:$PATH" FREEZE_TARGETS="$W/t-ok.tsv" FREEZE_COUNTRY=RU "$BASH" "$FC" scan --no-route-check --no-ask --no-retry --out "$W/fb.tsv" > "$W/fb.out" 2>&1
+check "a broken bash earlier in PATH does not break the workers" bash -c '[ "$(awk -F"\t" "NR > 2 && \$8 == \"ok\"" "$1" | wc -l)" -eq 2 ]' _ "$W/fb.tsv"
+rm -rf "$W/fakebash"
+
+echo "-- a URL with a literal address is never a DNS failure"
+FREEZE_SOURCE_ONLY=1 bash -c 'source "$1"
+  curlx() { printf "000|0.000000|0.000000|0.000000|0.000000|1.000000||0\n" >&2; return 7; }; export -f curlx
+  for u in http://127.0.0.1:1/x "http://[::1]:1/x" http://no-such-host.invalid/x; do
+    probe "$(printf "AS1\to\tb\tc\t%s" "$u")" | cut -f8
+  done' _ "$FC" 2>/dev/null | tr '\n' ' ' > "$W/lit.out"
+check "zero timings: literal IPv4 and IPv6 are tcp, a name is dns" test "$(cat "$W/lit.out")" = "tcp tcp dns "
+
+echo "-- the file is saved before the question about the connection"
+FREEZE_SOURCE_ONLY=1 FREEZE_TARGETS="$W/t-ok.tsv" FREEZE_COUNTRY=RU bash -c 'source "$1"
+  ask_link() { if [ -s "$OUT" ] && grep -q " link=- " "$OUT"; then echo SAVED_BEFORE_ASK; fi; LINK=mobile; }
+  cmd_scan --no-route-check --no-retry --out "$2"' _ "$FC" "$W/ask.tsv" > "$W/ask.out" 2>&1
+check "results exist when the question is asked" grep -q '^SAVED_BEFORE_ASK$' "$W/ask.out"
+check "the answer is written into the saved file" grep -q ' link=mobile ' "$W/ask.tsv"
+check "the answer is in the comment line" grep -q '^freeze-check v2 | .* | мобильный | ' "$W/ask.out"
+
+echo "-- no re-checks when nothing downloaded at all"
+for i in $(seq 1 20); do printf 'NONE\t0\tAS%s\to\tb\tc\thttp://x/%s\tdns\t000\t6\t0\t0\t0\t0\t10\t-\t0\n' "$i" "$i"; done > "$W/down.tsv"
+CALLED_F="$W/called" FREEZE_SOURCE_ONLY=1 bash -c 'source "$1"; RETRY=2; RETRY_PAUSE=0; export RETRY_PAUSE CALLED_F
+  probe() { echo x >> "$CALLED_F"; }; export -f probe; retry_failed "$2" 2>/dev/null; echo "RETRY_H=$RETRY_H"' _ "$FC" "$W/down.tsv" > "$W/down.out"
+check "a dead connection skips the re-checks" bash -c 'grep -q "^RETRY_H=skipped$" "$1" && [ ! -e "$2" ]' _ "$W/down.out" "$W/called"
+check "every point keeps tries 1/1" bash -c '[ "$(cut -f18 "$1" | sort -u)" = "1/1" ]' _ "$W/down.tsv"
+
+echo "-- summary of v2 files: dead test files, runs from abroad, unfiltered connections"
+mkv2() { # file country route
+  {
+    printf '# freeze-check scan country=%s label=- date=2026-11-28T10:00:00Z v=2 mode=quick net=AS12389 PJSC Rostelecom link=home route=%s proxy_env=no tls=openssl os=linux jobs=16 retry=2 expected=2 missing=0 missing_retries=0\n' "$2" "$3"
+    printf 'verdict\tbytes\tasn\towner\tbrand\tcountry\turl\tstage\thttp\trc\tt_dns\tt_tcp\tt_tls\tt_first\tt_total\tipv\tredirects\ttries\n'
+    printf 'PASS\t262144\tAS36352\tHostPapa\tDediRock\tUSA\thttps://93db94417c096eff21a35c468ef96a30.ip.looking.house/100.mb\tok\t206\t0\t5\t40\t90\t150\t900\t4\t0\t0/1\n'
+    printf 'PASS\t162\tAS36352\tHostPapa\tHostNamaste\tCanada\thttps://0e92e527e857700d89cdf9d64e21a4ec.ip.looking.house/100.mb\thttp\t301\t0\t5\t40\t90\t150\t160\t4\t0\t3/3\n'
+  } > "$1"
+  bash "$FC" summary "$1" > "$1.out" 2>&1
+}
+mkv2 "$W/dead-direct.tsv" RU direct
+check "a dead test file does not make its network MIXED" bash -c '! grep -q "^MIXED networks" "$1" && grep -q "^Networks where everything downloaded: 1$" "$1"' _ "$W/dead-direct.tsv.out"
+check "the dead test file is reported" grep -q '^Left out of the network lists above: 1 test file' "$W/dead-direct.tsv.out"
+check "direct and nothing failed: looks unfiltered" grep -q 'saw a Russian address: this connection looks unfiltered' "$W/dead-direct.tsv.out"
+mkv2 "$W/dead-off.tsv" RU off
+check "no bypass check and nothing failed: either unfiltered or a foreign exit" grep -q '^Almost nothing failed: either this connection is not filtered, or' "$W/dead-off.tsv.out"
+mkv2 "$W/dead-unknown.tsv" "?" direct
+check "an unknown country is called unknown, not abroad" bash -c 'grep -q "^NOTE: the script could not tell which country" "$1" && ! grep -q "not from Russia" "$1" && grep -q "обход: нет$" "$1"' _ "$W/dead-unknown.tsv.out"
+mkv2 "$W/dead-abroad.tsv" CH split
+check "a run from abroad is called that, not a bypass" bash -c 'grep -q "^NOTE: this run was made from CH, not from Russia" "$1" && ! grep -q "WARNING: part of your traffic" "$1" && grep -q "обход: замер не из России$" "$1"' _ "$W/dead-abroad.tsv.out"
+
+echo "-- small things"
+FREEZE_COUNTRY=RU bash "$FC" url --tries x --no-ask --no-route-check --out "$W/tries.tsv" "$B/small" > "$W/tries.out" 2>&1
+check "--tries must be a number" test $? -eq 2
+bash "$FC" summary "$W/ct.tsv" > "$W/ctsum.out" 2>&1
+check "summary refuses a check-targets file" bash -c '[ "$2" -eq 2 ] && grep -q "check-targets file" "$1"' _ "$W/ctsum.out" "$?"
 
 echo "-- real targets.tsv"
 check "435 targets" bash -c '[ "$(grep -v "^#" targets.tsv | tail -n +2 | grep -c .)" -eq 435 ]'
