@@ -322,6 +322,47 @@ check "--tries must be a number" test $? -eq 2
 bash "$FC" summary "$W/ct.tsv" > "$W/ctsum.out" 2>&1
 check "summary refuses a check-targets file" bash -c '[ "$2" -eq 2 ] && grep -q "check-targets file" "$1"' _ "$W/ctsum.out" "$?"
 
+echo "-- PowerShell version: same verdicts and stages as the bash version (Windows only)"
+if command -v powershell.exe >/dev/null 2>&1 && command -v cygpath >/dev/null 2>&1; then
+  check "freeze-check.ps1 starts with a UTF-8 BOM (PowerShell 5.1 needs it for Cyrillic)" \
+    bash -c '[ "$(head -c 3 freeze-check.ps1 | od -An -tx1 | tr -d " \n")" = efbbbf ]'
+  check "freeze-check.ps1 has LF line ends" bash -c '! grep -q "$(printf "\r")" freeze-check.ps1'
+  WW=$(cygpath -w "$W")
+  PSRUN="powershell.exe -NoProfile -ExecutionPolicy Bypass -File freeze-check.ps1"
+  grep -v '/flaky	' "$W/targets.tsv" > "$W/t-ps.tsv"
+  FREEZE_TARGETS="$W/t-ps.tsv" FREEZE_COUNTRY=RU FREEZE_NET="AS64496 Test Net PJSC" \
+    bash "$FC" scan --no-retry --no-route-check --no-ask --out "$W/sh-ps.tsv" > /dev/null 2>&1
+  FREEZE_TARGETS="$WW\\t-ps.tsv" FREEZE_COUNTRY=RU FREEZE_NET="AS64496 Test Net PJSC" \
+    $PSRUN scan --no-retry --no-route-check --no-ask --out "$WW\\ps.tsv" > "$W/ps.out" 2>&1
+  check "ps1: the scan ends without an error" test $? -eq 0
+  check "ps1: the same column names as the bash version" bash -c '[ "$(sed -n 2p "$1")" = "$(sed -n 2p "$2")" ]' _ "$W/ps.tsv" "$W/sh-ps.tsv"
+  check "ps1: header is v2 and names the implementation" grep -Eq '^# freeze-check scan country=RU label=- date=[0-9TZ:-]+ v=2 mode=full net=AS64496 Test Net PJSC link=- route=off .* expected=[0-9]+ missing=0 missing_retries=0 curl=[0-9.]+ impl=ps$' "$W/ps.tsv"
+  # the two use different curl builds: a newer curl reports a stalled TLS as tls, an older one as tcp_or_tls
+  awk -F'\t' 'FNR == 1 { fi++ } FNR < 3 { next }
+    { st = ($8 == "tcp_or_tls") ? "tls" : $8 }
+    fi == 1 { v[$7] = $1; s[$7] = st; n++; next }
+    { m++; if (v[$7] != $1 || s[$7] != st) { print $7, "ps:", v[$7], s[$7], "sh:", $1, st; d++ } }
+    END { if (n != m) { print "rows differ:", n, m; d++ } exit d > 0 }' "$W/ps.tsv" "$W/sh-ps.tsv" > "$W/psdiff.txt"
+  check "ps1: verdict and stage match the bash version on every bench target" test ! -s "$W/psdiff.txt"
+  cat "$W/psdiff.txt"
+  check "ps1: the comment line" grep -q '^freeze-check v2 | .* | AS64496 Test Net | тип не указан | full [0-9]* | скачалось 5 | 15 сетей: не открылись 1 из 1 | обход: не проверялся$' "$W/ps.out"
+  check "ps1: the bash summary reads its file" bash -c 'FREEZE_TARGETS="$2" bash "$1" summary "$3" | grep -q "^freeze-check v2 |"' _ "$FC" "$W/t-ps.tsv" "$W/ps.tsv"
+  for e in echo-ru echo-foreign echo-junk; do
+    FREEZE_TARGETS="$WW\\t-ok.tsv" FREEZE_IPINFO="$B/ipinfo" FREEZE_TRACE="$B/trace" FREEZE_IPECHO="$B/$e" \
+      $PSRUN scan --no-ask --no-retry --label "week route=split" --out "$WW\\ps-$e.tsv" > "$W/ps-$e.out" 2>&1
+  done
+  check "ps1: route direct, split and unknown" bash -c 'grep -q " route=direct " "$1/ps-echo-ru.tsv" && grep -q " route=split " "$1/ps-echo-foreign.tsv" && grep -q " route=unknown " "$1/ps-echo-junk.tsv"' _ "$W"
+  check "ps1: the label loses its =" grep -q ' label=week route:split date=' "$W/ps-echo-ru.tsv"
+  check "ps1: the address seen by the echo service is never saved or printed" \
+    bash -c '! cat "$1"/ps-echo-*.tsv "$1"/ps-echo-*.out | grep -Eq "198\.51\.100\.7|203\.0\.113\.9"' _ "$W"
+  FREEZE_TARGETS="$WW\\t-ok.tsv" FREEZE_COUNTRY=RU $PSRUN scan --no-ask --no-route-check --out "$WW\\is-a-folder" > "$W/ps-dir.out" 2>&1
+  check "ps1: a folder as --out exits with an error" test $? -eq 2
+  FREEZE_TARGETS="$WW\\t-ok.tsv" FREEZE_COUNTRY=FI $PSRUN scan --no-ask --no-route-check --out "$WW\\ps-fi.tsv" > "$W/ps-fi.out" 2>&1
+  check "ps1: stops when the connection is not Russian" bash -c '[ "$2" -eq 2 ] && [ ! -e "$1/ps-fi.tsv" ]' _ "$W" "$?"
+else
+  echo "skip  PowerShell is not here"
+fi
+
 echo "-- real targets.tsv"
 check "435 targets" bash -c '[ "$(grep -v "^#" targets.tsv | tail -n +2 | grep -c .)" -eq 435 ]'
 check "abroad column last" bash -c 'grep -v "^#" targets.tsv | head -1 | grep -q "	abroad$"'

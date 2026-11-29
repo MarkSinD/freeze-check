@@ -16,6 +16,8 @@
 - Около 430 точек примерно в 200 сетях: публичные тестовые файлы хостингов, проверены из Европы.
 - Нужны только `bash` и `curl` версии 7.63 или новее: Linux, macOS, Git Bash в Windows. На более
   старом curl скрипт остановится и скажет об этом: измерять им нельзя, вердикты были бы неверными.
+- **В Windows Git Bash не обязателен.** Есть версия для обычного PowerShell, `freeze-check.ps1`: она
+  делает тот же скан и пишет такой же файл. См. «Windows без Git Bash».
 - **Результат остаётся у вас, IP в нём нет.** Скрипт ничего никуда не отправляет: он печатает текст
   и сохраняет файл, а делиться ли им, решаете вы.
 - Кроме тестовых файлов скрипт обращается к ipinfo.io (страна и название сети вашего подключения;
@@ -37,6 +39,27 @@ curl -fsSLO https://raw.githubusercontent.com/MarkSinD/freeze-check/main/targets
 ```
 
 Или скачайте ZIP на GitHub (Code → Download ZIP). Скрипт короткий: прочитайте его перед запуском.
+
+## Windows без Git Bash
+
+Откройте PowerShell или «Командную строку» (Пуск → напечатайте `powershell`) и вставьте одну строку.
+Она создаёт папку `freeze-check` в вашей домашней папке, скачивает туда скрипт и список целей и
+запускает быстрый скан:
+
+```powershell
+powershell -ExecutionPolicy Bypass -Command "mkdir -Force ~\freeze-check | Out-Null; cd ~\freeze-check; curl.exe -fsSLO 'https://raw.githubusercontent.com/MarkSinD/freeze-check/main/{freeze-check.ps1,targets.tsv}'; .\freeze-check.ps1 scan --quick --wait"
+```
+
+- Ничего устанавливать не нужно: используется `curl.exe`, который есть в Windows 10 (с версии 1803)
+  и Windows 11. `-ExecutionPolicy Bypass` действует только на этот запуск и ничего не меняет в системе.
+- Ключи те же, что у `freeze-check.sh`: `--quick`, `--wait`, `--any-country`, `--out`, `--no-retry`,
+  `--no-route-check`, `--no-ask`, `--label`. Без `--quick` проверяются все 435 точек.
+- Результат лежит в `freeze-check\results` в домашней папке. Формат файла и сводка те же, в заголовке
+  добавлено `impl=ps`.
+- В этой версии есть только `scan`. Команды `url`, `cdn`, `owner`, `serve`, `summary` и
+  `check-targets` — в `freeze-check.sh`.
+- Повторный запуск из той же папки:
+  `powershell -ExecutionPolicy Bypass -File freeze-check.ps1 scan --quick`
 
 ## Проверить с компьютера
 

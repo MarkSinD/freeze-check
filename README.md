@@ -16,6 +16,8 @@ own server.
   the EU.
 - Needs only `bash` and `curl` 7.63 or newer: Linux, macOS, Git Bash on Windows. With an older curl
   the script stops and says so: its verdicts would be wrong.
+- **On Windows, Git Bash is optional.** There is a version for plain PowerShell, `freeze-check.ps1`:
+  the same scan, the same results file. See "Windows without Git Bash".
 - **The result stays with you and holds no IP address.** Nothing is uploaded: the script prints
   text and saves a file, and you decide whether to share it.
 - Besides the test files the script asks ipinfo.io (country and network name of your connection;
@@ -37,6 +39,27 @@ curl -fsSLO https://raw.githubusercontent.com/MarkSinD/freeze-check/main/targets
 ```
 
 Or download the ZIP on GitHub (Code → Download ZIP). The script is short: read it before running it.
+
+## Windows without Git Bash
+
+Open PowerShell or Command Prompt (Start → type `powershell`) and paste one line. It creates a
+`freeze-check` folder in your home folder, downloads the script and the target list there and runs
+a quick scan:
+
+```powershell
+powershell -ExecutionPolicy Bypass -Command "mkdir -Force ~\freeze-check | Out-Null; cd ~\freeze-check; curl.exe -fsSLO 'https://raw.githubusercontent.com/MarkSinD/freeze-check/main/{freeze-check.ps1,targets.tsv}'; .\freeze-check.ps1 scan --quick --wait"
+```
+
+- Nothing to install: it uses the `curl.exe` that ships with Windows 10 (1803 and newer) and
+  Windows 11. `-ExecutionPolicy Bypass` applies to this one run and changes nothing in the system.
+- The options are those of `freeze-check.sh`: `--quick`, `--wait`, `--any-country`, `--out`,
+  `--no-retry`, `--no-route-check`, `--no-ask`, `--label`. Without `--quick` all 435 points are checked.
+- The result is in `freeze-check\results` in your home folder. Same file format and summary; the
+  header also says `impl=ps`.
+- This version has only `scan`. `url`, `cdn`, `owner`, `serve`, `summary` and `check-targets` are in
+  `freeze-check.sh`.
+- To run again from that folder:
+  `powershell -ExecutionPolicy Bypass -File freeze-check.ps1 scan --quick`
 
 ## From a computer
 
