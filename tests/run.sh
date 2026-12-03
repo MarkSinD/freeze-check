@@ -367,6 +367,16 @@ else
   echo "skip  PowerShell is not here"
 fi
 
+echo "-- no request carries an address"
+curl --noproxy '*' -s "$B/_requests" > "$W/reqlog.txt"
+check "the route check reached the bench" grep -q 'GET /whoami-ru' "$W/reqlog.txt"
+check "no request carries an address the bench handed out" \
+  bash -c '! grep -Eq "198\.51\.100\.7|203\.0\.113\.9|2001:db8::1" "$1"' _ "$W/reqlog.txt"
+check "the address lookup at ipinfo is never called" \
+  bash -c '! grep -Eq "GET /ipinfo/[^ ]+/country" "$1"' _ "$W/reqlog.txt"
+check "no output or result file holds such an address" \
+  bash -c '! cat "$1"/r-*.tsv "$1"/r-*.out 2>/dev/null | grep -Eq "198\.51\.100\.7|203\.0\.113\.9|2001:db8::1"' _ "$W"
+
 echo "-- real targets.tsv"
 check "435 targets" bash -c '[ "$(grep -v "^#" targets.tsv | tail -n +2 | grep -c .)" -eq 435 ]'
 check "abroad column last" bash -c 'grep -v "^#" targets.tsv | head -1 | grep -q "	abroad$"'
