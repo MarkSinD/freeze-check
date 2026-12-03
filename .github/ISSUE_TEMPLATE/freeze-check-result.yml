@@ -14,12 +14,14 @@ body:
   - type: textarea
     id: output
     attributes:
-      label: Output / вывод скрипта
+      label: Summary line and the cleaned file / строка итога и очищенный файл
       description: |
-        Paste the summary the script printed (the end, with the line "freeze-check v2 | ...").
-        To attach the results file from results/, use the last text field below: this one takes text only.
-        Вставьте сводку (конец вывода со строкой «freeze-check v2 | ...»). Файл из results/ приложите
-        в последнем текстовом поле ниже: это поле принимает только текст.
+        Paste the summary line and attach the cleaned file in the last text field below. The app prepares
+        both: npm start, then after the run "Подготовить к отправке". If you ran the script without the app,
+        paste its summary as before (the end, with the line "freeze-check v2 | ...").
+        Вставьте строку итога и приложите очищенный файл в последнем текстовом поле ниже. Оба готовит
+        приложение: npm start, после замера — «Подготовить к отправке». Если вы запускали скрипт без
+        приложения, вставьте его сводку, как раньше (конец вывода со строкой «freeze-check v2 | ...»).
       render: text
     validations:
       required: true
@@ -27,6 +29,7 @@ body:
     id: operator
     attributes:
       label: Operator / провайдер (optional with v2 output / необязательно, если вставлен вывод v2)
+      description: Optional. Everyone will see this field. / Необязательно. Это поле увидят все.
       placeholder: "Beeline, MTS, MegaFon, Tele2, Rostelecom, Dom.ru, local ISP..."
   - type: dropdown
     id: connection
@@ -67,6 +70,7 @@ body:
     id: region
     attributes:
       label: Region (city or oblast, optional) / регион, по желанию
+      description: Optional. Everyone will see this field. / Необязательно. Это поле увидят все.
       placeholder: "Moscow, Novosibirsk oblast..."
   - type: input
     id: date
