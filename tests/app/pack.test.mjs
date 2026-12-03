@@ -17,4 +17,6 @@ test("npm pack --dry-run", () => {
   }
   const extra = files.filter((f) => /^(tests|tools|docs|data|dist|\.github)\//.test(f));
   assert.deepEqual(extra, []);
+  // test data and placeholders stay out of what people install
+  assert.deepEqual(files.filter((f) => /synthetic|\.gitkeep$/.test(f)), []);
 });
