@@ -13,7 +13,4 @@ PID=$!
 for _ in $(seq 1 50); do [ -s "$W/bench.json" ] && break; sleep 0.2; done
 [ -s "$W/bench.json" ] || { echo "echo 'bench did not start' >&2; false"; exit 1; }
 B=$(sed -n 's/.*"base": "\([^"]*\)".*/\1/p' "$W/bench.json")
-echo "BENCH_PID=$PID"
-echo "B=$B"
-echo "SCN=$W/scenario.tsv"
-echo "INFO=$W/bench.json"
+printf 'BENCH_PID=%q\nB=%q\nSCN=%q\nINFO=%q\n' "$PID" "$B" "$W/scenario.tsv" "$W/bench.json"
