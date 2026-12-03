@@ -1,5 +1,5 @@
 // "Подготовить к отправке": shows the exact bytes that would leave, and lets the person send them.
-import { T } from "./text.ru.mjs";
+import { T } from "./i18n.mjs";
 import { el, clear } from "./dom.mjs";
 import { buildClean } from "./clean.mjs";
 
@@ -11,7 +11,7 @@ export function showShare(box, table, parsed, catalog) {
   box.hidden = false;
   if (parsed.format !== "v2") { box.append(el("p", {}, T.share.v1)); return; }
   let r;
-  try { r = buildClean(table, parsed, catalog); } catch (e) { box.append(el("p", {}, T.share.v1)); return; }
+  try { r = buildClean(table, parsed, catalog, T.share.say); } catch (e) { box.append(el("p", {}, T.share.v1)); return; }
   box.append(el("h2", {}, T.share.title), el("h3", {}, T.share.removed));
   const ul = el("ul", {});
   for (const x of r.removed.length ? r.removed : [T.share.nothing]) ul.append(el("li", {}, x));

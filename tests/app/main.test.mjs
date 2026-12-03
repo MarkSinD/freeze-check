@@ -10,7 +10,7 @@ import { here } from "./helpers.mjs";
 
 const main = here("../../app/main.mjs");
 const replay = here("../fixtures/stream-full.txt");
-const ADDR = /^Откройте: http:\/\/127\.0\.0\.1:(\d+)\/#k=([0-9a-f]{64})$/;
+const ADDR = /^Open: http:\/\/127\.0\.0\.1:(\d+)\/#k=([0-9a-f]{64})$/;
 
 function launch(args, home, cmd = process.execPath, pre = [main], extraEnv = {}) {
   const p = spawn(cmd, [...pre, ...args], { env: { ...process.env, FREEZE_CHECK_HOME: home, FREEZE_CHECK_TEST: "1", ...extraEnv }, shell: cmd !== process.execPath });
@@ -113,5 +113,5 @@ test("two copies started at the same moment: one runs, the other exits with code
 test("the test options are refused unless FREEZE_CHECK_TEST=1", async () => {
   const l = launch(["--no-open", "--port", "0", "--test-replay", replay], home(), process.execPath, [main], { FREEZE_CHECK_TEST: "" });
   assert.equal(await l.done, 1);
-  assert.doesNotMatch(l.out(), /Откройте/);
+  assert.doesNotMatch(l.out(), /Open: /);
 });

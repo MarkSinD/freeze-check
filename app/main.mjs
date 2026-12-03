@@ -156,7 +156,7 @@ const tmp = `${lockPath}.${instance}.part`;
 writeFileSync(tmp, JSON.stringify({ pid: process.pid, port, instance }));
 renameSync(tmp, lockPath);
 const url = `http://127.0.0.1:${port}/#k=${key}`;
-console.log(`Откройте: ${url}`);
+console.log(`Open: ${url}`);
 
 if (opt.open) {
   const [cmd, cargs] = process.platform === "win32" ? ["cmd", ["/c", "start", '""', url.replace(/&/g, "^&")]]

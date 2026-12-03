@@ -23,7 +23,7 @@ from playwright.sync_api import sync_playwright  # noqa: E402
 
 # "bash" by name would start WSL on Windows (CreateProcess looks in System32 first): take it from PATH
 BASH = shutil.which("bash") or "bash"
-ADDR = re.compile(r"Откройте: (http://127\.0\.0\.1:(\d+)/)#k=([0-9a-f]{64})")
+ADDR = re.compile(r"Open: (http://127\.0\.0\.1:(\d+)/)#k=([0-9a-f]{64})")
 FAILED = []
 
 
@@ -49,7 +49,7 @@ class App:
         if not m:
             raise RuntimeError(f"no address: {line!r}")
         self.base, self.port, self.key = m.group(1), m.group(2), m.group(3)
-        self.url = f"{self.base}#k={self.key}"
+        self.url = f"{self.base}?lang=ru#k={self.key}"
 
     def close(self):
         self.p.kill()
@@ -102,8 +102,10 @@ def sc_full(b):
         page.wait_for_selector("button.cell")
         n0 = page.locator("button.cell").count()
         check("full: 14 white squares before the first result", n0 == 14, str(n0))
-        groups = page.eval_on_selector_all(".group .gname", "els => els.map(e => e.textContent)")
-        check("full: the 15 networks first", groups[:2] == ["OVH SAS · AS16276", "Hetzner Online GmbH · AS24940"], str(groups))
+        groups = page.eval_on_selector_all(".glabel .gn", "els => els.map(e => e.textContent)")
+        check("full: the article's networks first", groups[:1] == ["Сети из статьи"], str(groups))
+        box = page.evaluate("(() => { const g = document.getElementById('grid').getBoundingClientRect(); return [g.left, g.right, g.bottom, innerWidth, innerHeight]; })()")
+        check("full: the field reaches the edges of the window", box[0] <= 1 and box[1] >= box[3] - 1 and box[2] >= box[4] - 1, str(box))
         # some squares coloured while the slow first point is still white
         page.wait_for_function("() => document.querySelectorAll('button.cell:not([data-code=pending])').length >= 5")
         first = page.get_attribute("button.cell[data-id='1']", "data-code")
@@ -219,7 +221,7 @@ def sc_nokey(b):
     try:
         page = b.new_page()
         reqs = record(page, app.base)
-        page.goto(app.base)
+        page.goto(app.base + "?lang=ru")
         wait_text(page, "Откройте ссылку из терминала ещё раз")
         api = [u for _, u, _ in reqs if "/api/" in u]
         check("no key: no API requests", not api, str(api))
@@ -317,7 +319,7 @@ def sc_files(b):
         page = b.new_page()
         dialogs = []
         page.on("dialog", lambda d: (dialogs.append(d.message), d.dismiss()))
-        page.goto(app.base + "report.html")
+        page.goto(app.base + "report.html?lang=ru")
         for e in manifest():
             if e["format"] not in ("v1", "v2") and not e["result"].startswith("error:"):
                 continue
@@ -349,7 +351,7 @@ def sc_headers(b):
     try:
         page = b.new_page()
         for path in ["", "report.html", "method.html"]:
-            r = page.goto(app.base + path)
+            r = page.goto(app.base + path + ("?lang=ru" if path else ""))
             h = r.headers
             ok = all(k in h for k in ["content-security-policy", "referrer-policy", "x-content-type-options", "cache-control"])
             check(f"headers: {path or '/'}", ok and "frame-ancestors 'none'" in h["content-security-policy"], str(h))
@@ -361,7 +363,7 @@ def sc_private_file(b, ui=None, expect_leak=False):
     app = App("--test-replay", os.path.join(FX, "stream-full.txt"), ui=ui)
     try:
         page = b.new_page()
-        page.goto(app.url.replace("/#", "/report.html#"))
+        page.goto(app.url.replace("/?lang=ru#", "/report.html?lang=ru#"))
         page.wait_for_selector("#open")
         reqs = record(page, app.base)
         open_file(page, "secret-marks.tsv")
@@ -404,7 +406,7 @@ def sc_width(b):
         wait_text(page, "Замер завершён.")
         for path in ["", "report.html", "method.html"]:
             if path:
-                page.goto(app.base + path)
+                page.goto(app.base + path + ("?lang=ru" if path else ""))
             w = page.evaluate("document.documentElement.scrollWidth")
             check(f"width 360: {path or '/'} fits", w <= 360, str(w))
     finally:
@@ -440,7 +442,7 @@ def sc_big(b):
         page.wait_for_selector("text=Начать")
         t = page.inner_text("#start")
         check("big: the form shows 205 and 435", "205 точек" in t and "435 точек" in t, t[:200])
-        page.goto(app.base + "report.html")
+        page.goto(app.base + "report.html?lang=ru")
         page.wait_for_selector("#open")
         t0 = time.time()
         open_file(page, "v2-435.tsv")

@@ -22,8 +22,8 @@ drive() {
   local log="$W/$name.log" line port key i st
   rm -rf "$W/home/freeze-check"
   ( cd "$dir" && FREEZE_CHECK_HOME="$W/home" FREEZE_CHECK_TEST=1 "$@" --no-open --port 0 --test-bench "$INFOW" > "$log" 2>&1 ) &
-  for i in $(seq 1 100); do grep -q 'Откройте: ' "$log" 2>/dev/null && break; sleep 0.3; done
-  line=$(grep -m1 'Откройте: ' "$log")
+  for i in $(seq 1 100); do grep -q 'Open: ' "$log" 2>/dev/null && break; sleep 0.3; done
+  line=$(grep -m1 'Open: ' "$log")
   [ -n "$line" ] || { bad "$name: the app did not start"; cat "$log"; return; }
   port=$(printf '%s' "$line" | sed 's/.*127\.0\.0\.1:\([0-9]*\).*/\1/'); key=${line##*#k=}
   api() { curl --noproxy '*' -s -H "X-FC-Key: $key" "$@"; }

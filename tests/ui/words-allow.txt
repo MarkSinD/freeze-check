@@ -1,1 +1,2 @@
 Если включён VPN, замер покажет сеть VPN, а не вашего оператора.
+If a VPN is on, the scan shows the network of the VPN, not of your operator.

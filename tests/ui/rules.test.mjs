@@ -8,7 +8,8 @@ import { fileURLToPath } from "node:url";
 
 const UI = fileURLToPath(new URL("../../app/ui", import.meta.url));
 const allow = readFileSync(new URL("./words-allow.txt", import.meta.url), "utf8").split("\n").filter(Boolean);
-const BANNED_WORDS = ["vpn", "впн", "обход", "рекомендуем", "лучший", "купить", "подходит всем", "надёжный хостер"];
+const BANNED_WORDS = ["vpn", "впн", "обход", "рекомендуем", "лучший", "купить", "подходит всем", "надёжный хостер",
+  "bypass", "circumvent", "we recommend", "best host", "buy now"];
 const SINKS = ["innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "localStorage", "sessionStorage", "indexedDB", "caches."];
 const OK_URLS = ["http://127.0.0.1", "https://github.com/MarkSinD/freeze-check/issues/new"];
 

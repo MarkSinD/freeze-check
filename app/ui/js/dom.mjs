@@ -14,9 +14,11 @@ export function el(tag, attrs = {}, ...children) {
 
 export function clear(node) { while (node.firstChild) node.removeChild(node.firstChild); return node; }
 
-export function header(T, current) {
+export function header(T, current, lang = "en") {
   const link = (href, text, id) => el("a", { href, "data-nav": true, "aria-current": id === current ? "page" : null }, text);
   return el("header", { class: "top" },
     el("span", { class: "brand" }, T.appName),
-    el("nav", {}, link("/", T.navRun, "run"), link("/report.html", T.navReport, "report"), link("/method.html", T.navMethod, "method")));
+    el("nav", {}, link("/", T.navRun, "run"), link("/report.html", T.navReport, "report"), link("/method.html", T.navMethod, "method")),
+    el("span", { class: "langs" }, ...["en", "ru"].map((l) => el("a", { href: l === "ru" ? "?lang=ru" : "?", "data-setlang": l,
+      hreflang: l, "aria-current": l === lang ? "true" : null }, l.toUpperCase()))));
 }

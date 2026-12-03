@@ -1,16 +1,60 @@
 <!doctype html>
-<html lang="ru">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
-<title>freeze-check — как это работает</title>
+<title>freeze-check — how it works</title>
 <link rel="stylesheet" href="css/site.css">
 <script type="module" src="js/method.mjs"></script>
 </head>
 <body>
 <div id="top"></div>
 <main class="method">
+<div data-lang="en" lang="en">
+<h1>How it works</h1>
+
+<h2>What is checked</h2>
+<p>The freeze-check script downloads the first 256 KB of an open test file from every point in the list: these are servers of foreign hosting companies in different networks. For every point it records the step where things stopped and how many bytes came.</p>
+
+<h2>What the colours mean</h2>
+<ul>
+<li>Green — received. “Received the target size” means that all 256 KB came. “Received the whole answer” means that the server's file is smaller than 256 KB and it came whole.</li>
+<li>Yellow — partial, or passed on one of the retries. A point that passed on a retry shows the numbers of the first, failed attempt: the size of the successful retry is not recorded.</li>
+<li>Red — the connection opened, and the data stopped coming: the transfer stopped after a few kilobytes, or no answer came at all.</li>
+<li>Dark grey — the connection was not established: the name did not resolve, the connection did not open, or TLS did not finish.</li>
+<li>Light grey — not counted: the server answered with an error or a redirect, sent an empty file, or the point did not answer in the control check from abroad either.</li>
+<li>Dark tile with a dot — no result yet.</li>
+</ul>
+<p>The colour shows the step where it broke off. The cause of a failure is not established: a filter in the network, a server fault and a link fault all look the same.</p>
+<p class="note">Texts you will meet in the hints: Received the target size (256 KB); Received the whole answer — less than the target size; Passed on retry; Received a part, the transfer did not finish; The transfer stopped; The headers came, the body did not start; TLS passed, no answer came; The connection opened, no answer came; The connection opened, TLS did not finish; Connection or TLS, not told apart; Connection not established; The name did not resolve; Got HTTP instead of the file; The server sent an empty file; The point did not answer in the control check either; Unknown combination.</p>
+
+<h2>What the scan does not show</h2>
+<ul>
+<li>This is the result of one connection. With another operator, in another city and at another time the result may differ.</li>
+<li>The test file of a hosting company is checked. A server you rent from the same company may get an address from another range.</li>
+<li>In quick mode one point per network is checked. One point does not speak for the whole network.</li>
+<li>A file download is checked. The scan does not say how a particular application will behave.</li>
+</ul>
+
+<h2>What the app does</h2>
+<p>The app runs on your computer. It starts the freeze-check script and shows its results. The page in the browser talks only to the app on this same computer. The result is saved to a file on your side and is not sent anywhere.</p>
+
+<h2>Which servers the script contacts</h2>
+<ul>
+<li>The test files of the hosting companies in the list.</li>
+<li>ipinfo.io — to learn the country and the name of the network of your connection.</li>
+<li>cloudflare.com — to learn the country if ipinfo.io did not answer.</li>
+<li>ident.me — to learn which country a server in one of the checked networks sees you in. Only the country code is read from the answer.</li>
+</ul>
+<p>Each of these servers sees your IP address the way any website does. The script does not write it down, print it or pass it on.</p>
+<p>If a VPN is on, the scan shows the network of the VPN, not of your operator.</p>
+
+<h2>About the connection time</h2>
+<p>“Connection (TCP), almost a ping” is the time it took to open a TCP connection to the server. The script does not do a real ping.</p>
+</div>
+
+<div data-lang="ru" lang="ru">
 <h1>Как это работает</h1>
 
 <h2>Что проверяется</h2>
@@ -23,7 +67,7 @@
 <li>Красный — соединение открылось, а данные перестали идти: передача остановилась после нескольких килобайт, либо ответ не пришёл совсем.</li>
 <li>Тёмно-серый — соединение не установлено: не разрешилось имя, не открылось соединение или не завершился TLS.</li>
 <li>Светло-серый — вне оценки: сервер ответил ошибкой или переадресацией, отдал пустой файл, либо точка не отвечала и при контрольной проверке из-за границы.</li>
-<li>Белый — результата ещё нет.</li>
+<li>Тёмная плитка с точкой — результата ещё нет.</li>
 </ul>
 <p>Цвет показывает, на каком шаге оборвалось. Причина сбоя не устанавливается: одинаково выглядят и фильтр на сети, и сбой сервера, и сбой связи.</p>
 <p class="note">Тексты, которые встречаются в подсказках: Получен целевой объём (256 КБ); Получен весь ответ — меньше целевого объёма; Прошло при повторе; Получена часть, передача не завершилась; Передача остановилась; Заголовки пришли, тело не началось; TLS прошёл, ответ не пришёл; Соединение открылось, ответ не пришёл; Соединение открылось, TLS не завершён; Соединение или TLS, не различено; Соединение не установлено; Имя не разрешилось; Получен HTTP вместо файла; Сервер отдал пустой файл; Точка не отвечала и в контроле; Неизвестное сочетание.</p>
@@ -51,6 +95,7 @@
 
 <h2>Про время соединения</h2>
 <p>«Соединение (TCP), почти пинг» — это время, за которое открылось TCP-соединение с сервером. Настоящий ping скрипт не делает.</p>
+</div>
 
 <p class="note" id="version"></p>
 </main>

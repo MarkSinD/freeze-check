@@ -1,10 +1,11 @@
 // The "Как это работает" page: the header and the app version.
-import { T } from "./text.ru.mjs";
+import { T, lang, applyLang } from "./i18n.mjs";
 import { header } from "./dom.mjs";
 import { takeKey, wireNav } from "./key.mjs";
 import { makeApi } from "./api.mjs";
 
-document.getElementById("top").append(header(T, "method"));
+applyLang("method");
+document.getElementById("top").append(header(T, "method", lang));
 wireNav();
 const key = takeKey();
 if (key) {

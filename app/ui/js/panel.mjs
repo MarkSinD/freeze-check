@@ -1,6 +1,6 @@
 // The details panel of one point.
 import { el, clear } from "./dom.mjs";
-import { T } from "./text.ru.mjs";
+import { T } from "./i18n.mjs";
 import { details } from "./outcomes.mjs";
 
 // What other participants saw for this point and its network, as lines of text.

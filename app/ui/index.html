@@ -1,26 +1,31 @@
 <!doctype html>
-<html lang="ru">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
-<title>freeze-check — замер</title>
+<title>freeze-check — scan</title>
 <link rel="stylesheet" href="css/site.css">
 <script type="module" src="js/run.mjs"></script>
 </head>
-<body>
-<div id="top"></div>
+<body class="app">
+<div class="chrome">
+  <div id="top"></div>
+  <div id="run" class="hud" hidden>
+    <div id="counters" class="stats"></div>
+    <div class="meta"><span id="status" aria-live="polite"></span><span id="clock"></span></div>
+    <button type="button" id="stop" class="secondary"></button>
+  </div>
+  <div id="legend" class="legend" hidden></div>
+  <div class="bar"><i id="bar"></i></div>
+</div>
 <main id="nokey" hidden></main>
-<main id="start" hidden></main>
-<main id="run" hidden>
-  <div id="status" class="status" aria-live="polite"></div>
-  <div id="counters" class="counters"></div>
-  <div id="warns"></div>
-  <div id="outcome" class="outcome" hidden></div>
-  <div class="actions"><button type="button" id="stop" class="secondary"></button></div>
-  <div id="legend" class="legend"></div>
-  <div id="grid" class="grid"></div>
-  <aside id="panel" class="panel" hidden></aside>
-</main>
+<div class="stage">
+  <div id="grid" class="mosaic"></div>
+  <main id="start" class="sheet" hidden></main>
+  <div id="warns" class="toasts"></div>
+  <div id="outcome" class="dock" hidden></div>
+  <aside id="panel" class="panel drawer" hidden></aside>
+</div>
 </body>
 </html>

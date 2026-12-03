@@ -1,5 +1,5 @@
 // The "Итог" page: the last run of the app, or any result file opened from the disk.
-import { T } from "./text.ru.mjs";
+import { T, lang, applyLang } from "./i18n.mjs";
 import { el, clear, header } from "./dom.mjs";
 import { takeKey, wireNav } from "./key.mjs";
 import { makeApi } from "./api.mjs";
@@ -36,9 +36,7 @@ function legend() {
   const sw = { "·": "white", "✓": "green", "↻": "yellow", "½": "yellow", "■ ◌": "red", "×": "dark", "–": "light" };
   for (const [icon, text] of T.legend) {
     if (icon === "·") continue;
-    const c = table.colors[sw[icon]];
-    const s = el("span", { class: "sw" }, icon.split(" ")[0]);
-    s.style.backgroundColor = c.fill; s.style.color = c.ink;
+    const s = el("span", { class: `sw c-${sw[icon]}` }, icon.split(" ")[0]);
     box.append(el("span", {}, s, text));
   }
 }
@@ -96,9 +94,10 @@ export function render(parsed, extra = {}) {
   sb.onclick = () => showShare($("share"), table, parsed, serverCatalog);
   legend();
   const grid = buildGrid($("grid"), catalog, "full", table, (p, cell) => {
+    grid.select(p.id);
     const it = items[p.id - 1];
     const extra = othersLines(obs, p, h.link).map((t) => el("p", { class: "note" }, t));
-    showPanel($("panel"), table, p, it.row, it.o, { format: parsed.format, onClose: () => cell.focus(), extra });
+    showPanel($("panel"), table, p, it.row, it.o, { format: parsed.format, onClose: () => { grid.select(null); cell.focus(); }, extra });
   });
   for (const it of items) grid.setOutcome(it.p.id, it.o);
   // the table, its filter and search
@@ -145,7 +144,8 @@ function showText(text, where) {
 }
 
 async function main() {
-  $("top").append(header(T, "report"));
+  applyLang("report");
+  $("top").append(header(T, "report", lang));
   wireNav();
   $("title").textContent = T.reportTitle;
   $("open").textContent = T.openFile;
