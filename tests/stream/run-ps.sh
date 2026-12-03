@@ -28,8 +28,9 @@ norm() { awk -F'\t' 'NR > 2 { u = $7; sub(/^https?:\/\/127\.0\.0\.1:[0-9]+/, "",
          st = ($8 == "tcp_or_tls") ? "tls" : $8; print u "\t" $1 "\t" st "\t" $9 "\t" $18 }' "$1" | sort; }
 if diff <(norm "$W/sh/r.tsv") <(norm "$W/ps/r.tsv") > "$W/diff.txt"; then echo "ok    verdict, stage, http and tries match on every point"
 else echo "FAIL  bash and PowerShell differ:"; cat "$W/diff.txt"; FAILED=1; fi
-if [ "$(grep '^@fc' "$W/ps/r.out" | grep -c $'\r')" = 0 ]; then echo "ok    no CR in the PowerShell service lines"
-else echo "FAIL  CR in the PowerShell service lines"; FAILED=1; fi
+CR=$(printf '\r')
+if ! grep '^@fc' "$W/ps/r.out" | grep -q "$CR"; then echo "ok    no CR in the PowerShell service lines"
+else echo "FAIL  CR in the PowerShell service lines:"; grep -n '^@fc' "$W/ps/r.out" | grep "$CR" | cat -A | cut -c1-160 | head -5; FAILED=1; fi
 node tests/scenario/codes.mjs "$W/sh/r.tsv" "$INFO_SH" > /dev/null && node tests/scenario/codes.mjs "$W/ps/r.tsv" "$INFO_PS" \
   && echo "ok    both match the scenario" || { echo "FAIL  scenario codes"; FAILED=1; }
 exit $FAILED

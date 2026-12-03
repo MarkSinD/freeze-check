@@ -115,7 +115,8 @@ export function createApp(cfg) {
         };
         const unsub = state.subscribe(write);
         for (const ev of state.eventsSince(Number(since))) write(ev);
-        req.on("close", () => { closed = true; unsub(); });
+        // res "close": the client went away. (req "close" fires as soon as the request body is read.)
+        res.on("close", () => { closed = true; unsub(); });
         return null;
       },
     },
