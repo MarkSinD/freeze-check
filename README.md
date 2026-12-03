@@ -22,7 +22,7 @@ own server.
   text and saves a file, and you decide whether to share it.
 - Besides the test files the script asks ipinfo.io (country and network name of your connection;
   for `owner`, about the address you give), `cloudflare.com/cdn-cgi/trace` if ipinfo is silent, and
-  ident.me and 2ip.io for the bypass check (see "Was there a bypass"), and dns.google when `owner`
+  ident.me for the bypass check (see "Was there a bypass"), and dns.google when `owner`
   is given a host name. These services see your address like any website you open. The script itself
   never writes or prints your address. `url` saves the URLs you give exactly as given: if one is the
   address of your own device, it ends up in the file.
@@ -157,12 +157,13 @@ If the router, the system or an app sends part of the traffic around the filter 
 shows "almost everything open" although the ISP filter is in place. The script checks this itself
 and writes `route=` into the results header:
 
-- The freeze lets the first few KB through, and a "what is my address" answer is about 20 bytes.
-  So ident.me and 2ip.io, which sit in Hetzner (one of the frozen networks), answer even from a
-  filtered connection.
-- The script asks them which address they see and asks ipinfo.io for that address's country. The
-  address lives only in a variable and is erased right away. Countries are compared, not addresses:
-  mobile operators may change the exit address.
+- The script asks ident.me which country it sees you in and reads only the two-letter country
+  code from the answer. ident.me sits in Hetzner, one of the frozen networks; its answer is short and
+  passes the freeze. If the code is not RU, traffic to that network does not go through your ISP's
+  filter.
+- The script never reads, stores, prints or forwards the address in that answer. Like any website,
+  ident.me sees the address you come from. Countries are compared, not addresses: mobile operators
+  may change the exit address.
 - `route=direct`: the service in Hetzner saw a Russian exit; traffic to that network goes direct.
 - `route=split`: it saw a foreign exit, so traffic to that network goes around the filter. The
   summary then starts with a warning: such a run does not show the ISP filter.
@@ -171,10 +172,9 @@ and writes `route=` into the results header:
 
 Limits: the check only tells which exit one network, Hetzner, saw. It does not show how a bypass
 is set up or where the rest of the traffic goes: if other networks go around the filter while
-Hetzner goes direct, it says `direct`. The address returned by ident.me or 2ip.io must be a real
-IPv4 or IPv6 address, otherwise the result is `unknown`; it reaches ipinfo.io through curl's
-standard input, not the command line, so it never shows in the process list. ident.me and 2ip.io
-see your address like any website; if you do not want that, run with `--no-route-check`.
+Hetzner goes direct, it says `direct`. If the `cc` field of the ident.me answer does not hold two
+capital Latin letters, the result is `unknown`. ident.me sees your address like any website; if you
+do not want that, run with `--no-route-check`.
 
 If the check says `split` on a Russian connection, the script warns before the scan starts: better
 stop it, turn the bypass off and start again.
@@ -256,7 +256,7 @@ bash freeze-check.sh summary results/scan-20261201-1800.tsv
 | `--wait` | wait for a Russian address (turn the VPN off after starting) |
 | `--any-country` | run even if the connection does not exit in Russia |
 | `--no-retry` | do not re-check failed points |
-| `--no-route-check` | skip the bypass check (no requests to ident.me and 2ip.io) |
+| `--no-route-check` | skip the bypass check (no requests to ident.me) |
 | `--no-ask` | do not ask for the connection type |
 | `--use-proxy` | allow the proxy settings from the environment (`NO_PROXY` applies) |
 | `--out FILE` | where to save the results |
