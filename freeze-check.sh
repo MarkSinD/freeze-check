@@ -25,6 +25,8 @@
 #   --no-ask          do not ask for the connection type at the end
 #   --use-proxy       allow the proxy settings from the environment (NO_PROXY still applies)
 #   --label TEXT      free-form note saved in the results
+#   --link KIND       connection type without the question: home, mobile or office
+#   --stream          also print a service line for every checked point (for the freeze-check app)
 #
 # Needs: bash and curl 7.63 or newer. Works in Linux, macOS and Git Bash on Windows.
 # Privacy: nothing is uploaded anywhere; the results stay with you and hold no IP address of yours.
@@ -70,9 +72,12 @@ URL_COLS="verdict bytes try url stage http rc t_dns t_tcp t_tls t_first t_total 
 
 # Header fields; filled by prepare() and the commands.
 C="" NET=unknown LINK=- ROUTE=off MODE=- RETRY_H=- DATE="" TLS=unknown OS=other PROXY_ENV=no
-USE_PROXY=0 FC_PROXY=0 FC_NOREVOKE=0 CURLV=unknown EXPECTED=0 MISS_POINTS=0 MISS_RETRY=0 FC_PART="" SAVED=0
+USE_PROXY=0 FC_PROXY=0 FC_NOREVOKE=0 CURLV=unknown EXPECTED=0 MISS_POINTS=0 MISS_RETRY=0 FC_PART="" SAVED=0 FC_STREAM=0 FC_OUTCOME=error
 
 die() { echo "freeze-check: $*" >&2; exit 2; }
+# --stream: service lines for the app (docs/app/stream-protocol.md). No-ops without --stream.
+fc_emit() { [ "$FC_STREAM" = 1 ] && printf '@fc %s\n' "$*"; return 0; }
+fc_end_line() { [ "$FC_STREAM" = 1 ] && printf '@fc end %s code=%s\n' "$FC_OUTCOME" "$1"; return 0; }
 cols() { echo "$*" | tr ' ' '\t'; }
 
 # The measurement reads curl's timings through -w '%{stderr}...', which curl has since 7.63.0. An
@@ -91,7 +96,7 @@ start_work() {
   FC_WORK=$(mktemp -d 2>/dev/null) || die "cannot create a temporary folder"
   export FC_WORK
   FC_PART="" SAVED=0
-  trap 'rm -rf "$FC_WORK"; [ -n "$FC_PART" ] && rm -f "$FC_PART"' EXIT
+  trap 'fc_rc=$?; rm -rf "$FC_WORK"; [ -n "$FC_PART" ] && rm -f "$FC_PART"; fc_end_line "$fc_rc"' EXIT
   trap 'echo >&2; if [ "$SAVED" = 1 ]; then
           echo "Interrupted; the results were already saved: $OUT" >&2
           echo "To see the summary: bash freeze-check.sh summary FILE" >&2
@@ -258,6 +263,7 @@ targets() { grep -v '^#' "$TARGETS" | tail -n +2 | tr -d '\r'; }
 # Shared options.
 parse_opts() {
   WAIT=0 ANY=0 LABEL="" OUT="" TRIES=3 QUICK=0 ARGS=() RETRY=2 ROUTE_CHECK=1 ASK=1 USE_PROXY=0
+  STREAM=0 LINK_OPT=""
   while [ $# -gt 0 ]; do
     case $1 in
       --wait) WAIT=1 ;;
@@ -271,6 +277,9 @@ parse_opts() {
       --no-route-check) ROUTE_CHECK=0 ;;
       --no-ask) ASK=0 ;;
       --use-proxy) USE_PROXY=1 ;;
+      --stream) STREAM=1 ;;
+      --link) LINK_OPT=${2:-}; shift
+              case $LINK_OPT in home|mobile|office) ;; *) die "--link needs home, mobile or office" ;; esac ;;
       --*) die "unknown option $1" ;;
       *) ARGS+=("$1") ;;
     esac
@@ -316,6 +325,7 @@ need_russia() {
   if [ "$C" != "RU" ] && [ "$ANY" = 0 ]; then
     echo "Your connection exits in '${C:-unknown}', not in Russia."
     echo "Turn the VPN off and run again, or add --wait and turn it off after starting. To run anyway: --any-country"
+    FC_OUTCOME=refused-country
     exit 2
   fi
 }
@@ -460,12 +470,16 @@ finish() {
   if [ $((MISS_POINTS + MISS_RETRY)) -gt 0 ]; then
     echo
     echo "INCOMPLETE: $MISS_POINTS point(s) and $MISS_RETRY re-check(s) gave no result. Repeat the run before sharing it." >&2
+    FC_OUTCOME=incomplete
     exit 1
   fi
+  FC_OUTCOME=complete
 }
 
 cmd_scan() {
   parse_opts "$@"
+  FC_STREAM=$STREAM
+  if [ "$FC_STREAM" = 1 ]; then trap 'fc_end_line $?' EXIT; fc_emit "start 2"; fi
   [ -f "$TARGETS" ] || die "no target list at $TARGETS"
   default_out "scan"
   start_work
