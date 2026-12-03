@@ -56,6 +56,10 @@ mkdir -p "$W/zip"
 ( cd "$W/zip" && "$PY" -I -m zipfile -e "$F/dist/freeze-check-1.0.0.zip" . )
 check_sh "$W/zip/freeze-check-1.0.0/freeze-check.sh" zip
 drive zip "$W/zip/freeze-check-1.0.0" "$NPM" start --silent --
+Z1=$(sha256sum dist/freeze-check-1.0.0.zip | cut -d' ' -f1)
+bash tools/release-zip.sh 1.0.0 > /dev/null
+Z2=$(sha256sum dist/freeze-check-1.0.0.zip | cut -d' ' -f1)
+if [ "$Z1" = "$Z2" ]; then ok "zip: two builds give the same archive"; else bad "zip: two builds differ ($Z1, $Z2)"; fi
 
 echo "== npm pack + npx"
 mkdir -p "$W/pkg"
