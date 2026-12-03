@@ -21,7 +21,7 @@
 #   --out FILE        results file (default: results/<command>-<date>.tsv next to this script)
 #   --tries N         attempts per URL for url and cdn (default 3)
 #   --no-retry        scan: do not re-check points that failed (default: 2 more attempts each)
-#   --no-route-check  skip the bypass check (asks ident.me / 2ip.io which address they see)
+#   --no-route-check  skip the bypass check (asks ident.me which country it sees you in)
 #   --no-ask          do not ask for the connection type at the end
 #   --use-proxy       allow the proxy settings from the environment (NO_PROXY still applies)
 #   --label TEXT      free-form note saved in the results
@@ -29,8 +29,8 @@
 # Needs: bash and curl 7.63 or newer. Works in Linux, macOS and Git Bash on Windows.
 # Privacy: nothing is uploaded anywhere; the results stay with you and hold no IP address of yours.
 # Asked over the network besides the test files: ipinfo.io (your country and network name; for
-# `owner`, the address you give), cloudflare.com/cdn-cgi/trace if ipinfo is silent, ident.me and
-# 2ip.io for the bypass check, and dns.google when `owner` is given a host name. These services see
+# `owner`, the address you give), cloudflare.com/cdn-cgi/trace if ipinfo is silent, ident.me for
+# the bypass check, and dns.google when `owner` is given a host name. These services see
 # your address like any website. The script never writes or prints it. `url` saves the URLs you
 # give exactly as given.
 
@@ -48,7 +48,7 @@ RETRY_PAUSE=${RETRY_PAUSE:-2}  # seconds before each re-check
 # Lookup services; the variables exist so the tests can point them at a local bench.
 IPINFO=${FREEZE_IPINFO:-https://ipinfo.io}
 TRACE=${FREEZE_TRACE:-https://www.cloudflare.com/cdn-cgi/trace}
-IPECHO=${FREEZE_IPECHO:-https://ident.me https://2ip.io}
+IPECHO=${FREEZE_IPECHO:-https://ident.me/json}
 
 # The 15 networks that froze in the article (ASN:name, _ = space).
 NETS15="16276:OVH 63023:GTHost 36352:HostPapa 14061:DigitalOcean 9009:M247 20473:Vultr 62240:Clouvider"
@@ -239,21 +239,15 @@ is_ip() {
     END { if (NR == 0) exit 1 }'
 }
 
-# Bypass check. The freeze lets the first few KB through, and "what is my IP" answers are ~20 bytes,
-# so ident.me and 2ip.io (both in Hetzner, one of the frozen networks) answer even from a filtered
-# connection. If the address they see is not Russian, traffic to that network goes around the filter
-# (router, system proxy, split tunnel). We compare countries, not addresses (mobile NAT changes them).
-# The address lives only in a local variable, goes to ipinfo through stdin (not the command line)
-# and is erased right away.
+# Bypass check. The freeze lets the first few KB through, so ident.me (it sits in Hetzner, one of
+# the frozen networks) answers even from a filtered connection. We ask it one thing: which country
+# it sees us in, and read only the two-letter code from its answer. If the code is not RU, traffic
+# to that network goes around the filter (router, system proxy, split tunnel). The address in the
+# answer is never read into a variable, stored, printed or sent anywhere.
 route_check() {
-  local ip="" s c=""
-  for s in $IPECHO; do
-    ip=$(curlx -s -m 8 "$s" 2>/dev/null | tr -d '\r\n ' | cut -c1-64)
-    printf '%s\n' "$ip" | is_ip && break
-    ip=""
-  done
-  [ -n "$ip" ] && c=$(printf 'url = "%s/%s/country"\n' "$IPINFO" "$ip" | curlx -s -m 8 -K - 2>/dev/null | tr -d '\r\n ')
-  ip=""; unset ip
+  local c
+  c=$(curlx -s -m 8 "$IPECHO" 2>/dev/null | tr -d '\r\n' |
+      sed -n 's/.*"cc"[[:space:]]*:[[:space:]]*"\([A-Z][A-Z]\)".*/\1/p' | head -n 1)
   if ! echo "$c" | grep -Eqx '[A-Z]{2}'; then echo unknown
   elif [ "$c" = RU ]; then echo direct
   else echo split; fi

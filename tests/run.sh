@@ -171,7 +171,7 @@ run_route() { # echo-path out label
   FREEZE_TARGETS="$W/t-ok.tsv" FREEZE_IPINFO="$B/ipinfo" FREEZE_TRACE="$B/trace" FREEZE_IPECHO="$B/$1" \
     bash "$FC" scan --no-ask --no-retry --label "$3" --out "$W/$2.tsv" > "$W/$2.out" 2>&1
 }
-run_route echo-ru r-direct "week route=split"
+run_route whoami-ru r-direct "week route=split"
 check "route=direct for a Russian address" grep -q ' route=direct ' "$W/r-direct.tsv"
 check "country and network from ipinfo" grep -q '^# freeze-check scan country=RU .* net=AS64496 Test Net PJSC ' "$W/r-direct.tsv"
 check "a label cannot fake route=split" bash -c '! grep -q "WARNING: part of your traffic" "$1" && grep -q "обход: нет" "$1"' _ "$W/r-direct.out"
@@ -182,13 +182,17 @@ check "a label with a whole fake date= v=2 tail cannot fake split" \
   bash -c 'grep -q "label=x date=2026-01-01T00:00:00Z v=2" "$3" && ! FREEZE_TARGETS="$2" bash "$1" summary "$3" | grep -q "WARNING: part of your traffic"' _ "$FC" "$W/t-ok.tsv" "$W/fakedate.tsv"
 check "an old-style label with date= and route= cannot fake split" \
   bash -c 'grep -q "label=week date=old route=split" "$3" && ! FREEZE_TARGETS="$2" bash "$1" summary "$3" | grep -q "WARNING: part of your traffic"' _ "$FC" "$W/t-ok.tsv" "$W/oldlabel.tsv"
-run_route echo-foreign r-split x
+run_route whoami-foreign r-split x
 check "route=split for a foreign address" grep -q ' route=split ' "$W/r-split.tsv"
 check "split starts the summary with a warning" grep -q '^WARNING: part of your traffic' "$W/r-split.out"
-run_route echo-v6 r-v6 x
+run_route whoami-v6 r-v6 x
 check "route=split for a foreign IPv6 address" grep -q ' route=split ' "$W/r-v6.tsv"
-run_route echo-junk r-junk x
+run_route whoami-junk r-junk x
 check "route=unknown when the answer is not an address" grep -q ' route=unknown ' "$W/r-junk.tsv"
+run_route whoami-nocc r-nocc x
+check "route=unknown when the answer has no country code" grep -q ' route=unknown ' "$W/r-nocc.tsv"
+run_route whoami-lower r-lower x
+check "route=unknown when the country code is not two capital letters" grep -q ' route=unknown ' "$W/r-lower.tsv"
 check "the address seen by the echo service is never saved or printed" \
   bash -c '! cat "$1"/r-*.tsv "$1"/r-*.out | grep -Eq "198\.51\.100\.7|203\.0\.113\.9|2001:db8::1"' _ "$W"
 FREEZE_TARGETS="$W/t-ok.tsv" FREEZE_IPINFO="$B/broken" FREEZE_TRACE="$B/trace" \
