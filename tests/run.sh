@@ -351,14 +351,14 @@ if command -v powershell.exe >/dev/null 2>&1 && command -v cygpath >/dev/null 2>
   cat "$W/psdiff.txt"
   check "ps1: the comment line" grep -q '^freeze-check v2 | .* | AS64496 Test Net | тип не указан | full [0-9]* | скачалось 5 | 15 сетей: не открылись 1 из 1 | обход: не проверялся$' "$W/ps.out"
   check "ps1: the bash summary reads its file" bash -c 'FREEZE_TARGETS="$2" bash "$1" summary "$3" | grep -q "^freeze-check v2 |"' _ "$FC" "$W/t-ps.tsv" "$W/ps.tsv"
-  for e in echo-ru echo-foreign echo-junk; do
+  for e in whoami-ru whoami-foreign whoami-junk; do
     FREEZE_TARGETS="$WW\\t-ok.tsv" FREEZE_IPINFO="$B/ipinfo" FREEZE_TRACE="$B/trace" FREEZE_IPECHO="$B/$e" \
       $PSRUN scan --no-ask --no-retry --label "week route=split" --out "$WW\\ps-$e.tsv" > "$W/ps-$e.out" 2>&1
   done
-  check "ps1: route direct, split and unknown" bash -c 'grep -q " route=direct " "$1/ps-echo-ru.tsv" && grep -q " route=split " "$1/ps-echo-foreign.tsv" && grep -q " route=unknown " "$1/ps-echo-junk.tsv"' _ "$W"
-  check "ps1: the label loses its =" grep -q ' label=week route:split date=' "$W/ps-echo-ru.tsv"
+  check "ps1: route direct, split and unknown" bash -c 'grep -q " route=direct " "$1/ps-whoami-ru.tsv" && grep -q " route=split " "$1/ps-whoami-foreign.tsv" && grep -q " route=unknown " "$1/ps-whoami-junk.tsv"' _ "$W"
+  check "ps1: the label loses its =" grep -q ' label=week route:split date=' "$W/ps-whoami-ru.tsv"
   check "ps1: the address seen by the echo service is never saved or printed" \
-    bash -c '! cat "$1"/ps-echo-*.tsv "$1"/ps-echo-*.out | grep -Eq "198\.51\.100\.7|203\.0\.113\.9"' _ "$W"
+    bash -c '! cat "$1"/ps-whoami-*.tsv "$1"/ps-whoami-*.out | grep -Eq "198\.51\.100\.7|203\.0\.113\.9"' _ "$W"
   FREEZE_TARGETS="$WW\\t-ok.tsv" FREEZE_COUNTRY=RU $PSRUN scan --no-ask --no-route-check --out "$WW\\is-a-folder" > "$W/ps-dir.out" 2>&1
   check "ps1: a folder as --out exits with an error" test $? -eq 2
   FREEZE_TARGETS="$WW\\t-ok.tsv" FREEZE_COUNTRY=FI $PSRUN scan --no-ask --no-route-check --out "$WW\\ps-fi.tsv" > "$W/ps-fi.out" 2>&1

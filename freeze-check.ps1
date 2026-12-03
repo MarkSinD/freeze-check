@@ -12,7 +12,7 @@
 #   --any-country     run even if the connection does not exit in Russia
 #   --out FILE        results file (default: results\scan-<date>.tsv next to this script)
 #   --no-retry        do not re-check points that failed (default: 2 more attempts each)
-#   --no-route-check  skip the bypass check (asks ident.me / 2ip.io which address they see)
+#   --no-route-check  skip the bypass check (asks ident.me which country it sees you in)
 #   --no-ask          do not ask for the connection type at the end
 #   --use-proxy       allow the proxy settings from the environment
 #   --label TEXT      free-form note saved in the results
@@ -20,7 +20,7 @@
 # Only `scan` is here. url, cdn, owner, serve, summary and check-targets are in freeze-check.sh.
 # Privacy: nothing is uploaded anywhere; the results stay with you and hold no IP address of yours.
 # Asked over the network besides the test files: ipinfo.io (your country and network name),
-# cloudflare.com/cdn-cgi/trace if ipinfo is silent, ident.me and 2ip.io for the bypass check.
+# cloudflare.com/cdn-cgi/trace if ipinfo is silent, ident.me for the bypass check.
 # These services see your address like any website. The script never writes or prints it.
 
 $ErrorActionPreference = 'Stop'
@@ -38,7 +38,7 @@ $RetryPause = [double]::Parse((EnvOr 'RETRY_PAUSE' '2'), $Inv)
 $Targets = EnvOr 'FREEZE_TARGETS' (Join-Path $Here 'targets.tsv')
 $IpInfo = EnvOr 'FREEZE_IPINFO' 'https://ipinfo.io'
 $Trace = EnvOr 'FREEZE_TRACE' 'https://www.cloudflare.com/cdn-cgi/trace'
-$IpEcho = (EnvOr 'FREEZE_IPECHO' 'https://ident.me https://2ip.io').Split(' ', [StringSplitOptions]::RemoveEmptyEntries)
+$IpEcho = EnvOr 'FREEZE_IPECHO' 'https://ident.me/json'
 $Nets15 = '16276:OVH 63023:GTHost 36352:HostPapa 14061:DigitalOcean 9009:M247 20473:Vultr 62240:Clouvider 42708:Glesys 20860:iomart 24940:Hetzner 12876:Scaleway 53667:FranTech 62563:GlobalTeleHost 42831:UK_Dedicated 199741:TransitX'.Split(' ')
 
 function Fail($m) { Write-Host "freeze-check: $m"; exit 2 }
@@ -114,34 +114,13 @@ function Network {
     if ($o.Length -gt 80) { $o = $o.Substring(0, 80) }
     if ($o -match '^AS\d+') { return $o } else { return 'unknown' }
 }
-function IsIp([string]$s) {
-    $ip = $null
-    if ($s -match '^\d{1,3}(\.\d{1,3}){3}$') {
-        foreach ($p in $s.Split('.')) { if (($p.Length -gt 1 -and $p[0] -eq '0') -or [int]$p -gt 255) { return $false } }
-        return $true
-    }
-    if ($s -match '^[0-9a-fA-F:.]+$' -and $s.Contains(':') -and $s.Length -le 45 -and $s -notmatch ':::') {
-        return ([Net.IPAddress]::TryParse($s, [ref]$ip) -and $ip.AddressFamily -eq 'InterNetworkV6')
-    }
-    return $false
-}
-# Bypass check: ident.me and 2ip.io sit in Hetzner, one of the frozen networks; their answer is
-# ~20 bytes and passes the freeze. If the address they see is not Russian, traffic to that network
-# goes around the filter. The address lives only in a variable, goes to ipinfo through curl's
-# standard input (not the command line) and is erased right away.
+# Bypass check: ident.me sits in Hetzner, one of the frozen networks; its answer is short and
+# passes the freeze. We ask it which country it sees us in and read only the two-letter code from
+# the answer. If the code is not RU, traffic to that network goes around the filter (router,
+# system proxy, split tunnel). The address in the answer is never stored, printed or sent anywhere.
 function RouteCheck {
-    $ip = ''
-    foreach ($s in $IpEcho) {
-        $ip = ((CurlText @($s)) -replace '\s', '')
-        if ($ip.Length -gt 64) { $ip = $ip.Substring(0, 64) }
-        if (IsIp $ip) { break }
-        $ip = ''
-    }
     $c = ''
-    if ($ip) {
-        try { $c = ((("url = `"$IpInfo/$ip/country`"") | & $Curl @Base -s -m 8 -K - 2>$null) -join '').Trim() } catch { $c = '' }
-    }
-    $ip = $null
+    if ((CurlText @($IpEcho)) -cmatch '"cc"\s*:\s*"([A-Z]{2})"') { $c = $Matches[1] }
     if ($c -cnotmatch '^[A-Z]{2}$') { return 'unknown' }
     if ($c -eq 'RU') { return 'direct' }
     return 'split'
