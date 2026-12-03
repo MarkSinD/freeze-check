@@ -30,7 +30,8 @@ jobs:
           python-version: "3.12"
       - name: Node tests
         run: |
-          out=$(node --test "tests/**/*.test.mjs" 2>&1); code=$?
+          code=0
+          out=$(node --test --test-reporter=tap "tests/**/*.test.mjs" 2>&1) || code=$?
           echo "$out" | tail -n 12
           echo "$out" | grep -Eq '^# tests [1-9]' || { echo "no tests found"; exit 1; }
           exit $code
