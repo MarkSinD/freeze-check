@@ -252,8 +252,8 @@ if (Test-Path -LiteralPath $Out -PathType Container) { Fail "'$Out' is a folder;
 try { $probeFile = "$Out.part." + [IO.Path]::GetRandomFileName(); [IO.File]::WriteAllText($probeFile, ''); Remove-Item -LiteralPath $probeFile }
 catch { Fail "cannot write to '$outDir' (--out)" }
 
-if ($ProxyEnv -eq 'yes') { Write-Host 'A proxy is set in your environment (HTTPS_PROXY/HTTP_PROXY/ALL_PROXY). Ignoring it: connecting directly.' }
-if ($ProxyEnv -eq 'used') { Write-Host 'Proxy settings from your environment are allowed (--use-proxy): this may measure the proxy, not your ISP.' }
+if ($ProxyEnv -eq 'yes') { Write-Host 'A proxy is set in your environment (HTTPS_PROXY/HTTP_PROXY/ALL_PROXY). Ignoring it: connecting directly.'; Emit 'warn proxy-ignored' }
+if ($ProxyEnv -eq 'used') { Write-Host 'Proxy settings from your environment are allowed (--use-proxy): this may measure the proxy, not your ISP.'; Emit 'warn proxy-used' }
 $C = Country
 if ($C -ne 'RU' -and $Wait) {
     $shown = $C; if (-not $shown) { $shown = 'unknown' }
@@ -272,7 +272,10 @@ $Route = 'off'; if ($RouteCheck) { $Route = RouteCheck }
 $Date = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
 $shownC = $C; if (-not $shownC) { $shownC = 'unknown' }
 Write-Host "Country: $shownC. Network: $Net. Bypass check: $Route."
+$cc2 = $C; if ($cc2 -cnotmatch '^[A-Z]{2}$') { $cc2 = '??' }
+Emit "info country=$cc2 route=$Route"
 if ($Route -eq 'split' -and $C -eq 'RU') {
+    Emit 'warn route-split'
     Write-Host 'WARNING: a server in Hetzner sees a non-Russian address: part of your traffic goes around the filter'
     Write-Host '(VPN rules on the router, a proxy, a VPN app with split routing). The scan will run, but it will not'
     Write-Host 'show your ISP filter. Better stop (Ctrl+C), turn the bypass off and start again.'
@@ -298,6 +301,7 @@ if ($Quick) {
 }
 $Expected = $list.Count
 $RetryH = 'off'; if ($Retry -gt 0) { $RetryH = "$Retry" }
+Emit "plan mode=$Mode total=$Expected retry=$RetryH"
 Write-Host "Checking $Expected points, $Jobs at a time, up to ${MaxT}s each..."
 
 # ---- main pass, then re-checks of everything that did not download ----
@@ -310,16 +314,18 @@ foreach ($tg in $list) {
     $f = $r.Split("`t")
     $rows.Add([pscustomobject]@{ t = $tg; verdict = $f[0]; bytes = $f[1]; stage = $f[2]; http = $f[3]; rest = ($f[4..11] -join "`t"); tries = '0/1' })
 }
-if ($MissPoints -gt 0) { Write-Host "WARNING: $MissPoints of $Expected point(s) gave no result." }
+if ($MissPoints -gt 0) { Write-Host "WARNING: $MissPoints of $Expected point(s) gave no result."; Emit 'warn missing-points' }
 $failed = @($rows | Where-Object { $_.stage -ne 'ok' })
 $MissRetry = 0
 if ($Retry -gt 0 -and $failed.Count -ge 20 -and $failed.Count -eq $rows.Count) {
     Write-Host "WARNING: nothing downloaded at all ($($failed.Count) points). Check that the connection works. Re-checks are skipped."
+    Emit 'warn nothing-downloaded'; Emit 'retry-skip skipped'
     $RetryH = 'skipped'
     foreach ($x in $failed) { $x.tries = '1/1' }
 }
 elseif ($Retry -gt 0 -and $failed.Count -gt 0) {
     Write-Host "Re-checking $($failed.Count) point(s) that did not download: $Retry more time(s), $RetryJobs at a time..."
+    Emit "retry-start $($failed.Count)"
     $bad = @{}; $okc = @{}; $seen = @{}
     for ($round = 1; $round -le $Retry; $round++) {
         $again = RunProbes @($failed | ForEach-Object { $_.t }) $RetryJobs $RetryPause "re-check $round"
@@ -336,12 +342,15 @@ elseif ($Retry -gt 0 -and $failed.Count -gt 0) {
         if ([int]$okc[$u] -gt 0) { $x.verdict = 'FLAKY' }
         $x.tries = "$(1 + [int]$bad[$u])/$(1 + [int]$seen[$u])"
     }
-    if ($MissRetry -gt 0) { Write-Host "WARNING: $MissRetry re-check(s) gave no result; those points are counted as not re-checked." }
+    if ($MissRetry -gt 0) { Write-Host "WARNING: $MissRetry re-check(s) gave no result; those points are counted as not re-checked."; Emit 'warn missing-retries' }
 }
-else { foreach ($x in $failed) { $x.tries = '1/1' } }
+else {
+    foreach ($x in $failed) { $x.tries = '1/1' }
+    if ($Retry -gt 0) { Emit 'retry-start 0' } else { Emit 'retry-skip off' }
+}
 
 # ---- save first, ask second: Ctrl+C at the question must not lose the scan ----
-$Link = '-'
+$Link = '-'; if ($LinkOpt) { $Link = $LinkOpt }
 function SaveOut {
     $lab = $Label; if (-not $lab) { $lab = '-' }
     $lab = ($lab -replace '=', ':') -replace "[`t`r`n]", ' '
@@ -357,6 +366,7 @@ function SaveOut {
     try {
         [IO.File]::WriteAllText($tmp, $sb.ToString(), (New-Object Text.UTF8Encoding $false))
         Move-Item -LiteralPath $tmp -Destination $Out -Force
+        Emit "saved $Out"
     } catch {
         try { Remove-Item -LiteralPath $tmp -ErrorAction SilentlyContinue } catch { }
         Fail "could not save $Out (is it open in another program?)"
@@ -365,7 +375,7 @@ function SaveOut {
 SaveOut
 $interactive = $false
 try { $interactive = [Environment]::UserInteractive -and -not [Console]::IsInputRedirected } catch { }
-if ($Ask -and $interactive) {
+if ($Ask -and $interactive -and -not $LinkOpt) {
     Write-Host ''
     Write-Host 'What connection was this? 1 home, 2 mobile or phone hotspot, 3 office, Enter to skip'
     $ans = Read-Host 'Какое это подключение? 1 домашний, 2 мобильный или раздача, 3 офис, Enter - пропустить'
