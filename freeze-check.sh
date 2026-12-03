@@ -335,8 +335,8 @@ prepare() {
   need_curl
   net_setup
   case $PROXY_ENV in
-    yes) echo "A proxy is set in your environment (HTTPS_PROXY/HTTP_PROXY/ALL_PROXY). Ignoring it: connecting directly." ;;
-    used) echo "Proxy settings from your environment are allowed (--use-proxy; NO_PROXY still applies): this may measure the proxy, not your ISP." ;;
+    yes) echo "A proxy is set in your environment (HTTPS_PROXY/HTTP_PROXY/ALL_PROXY). Ignoring it: connecting directly."; fc_emit "warn proxy-ignored" ;;
+    used) echo "Proxy settings from your environment are allowed (--use-proxy; NO_PROXY still applies): this may measure the proxy, not your ISP."; fc_emit "warn proxy-used" ;;
   esac
   need_russia
   NET=$(network)
@@ -345,7 +345,9 @@ prepare() {
   else ROUTE=off; fi
   DATE=$(date -u +%FT%TZ)
   echo "Country: ${C:-unknown}. Network: $NET. Bypass check: $ROUTE."
+  fc_emit "info country=${C:-??} route=$ROUTE"
   if [ "$ROUTE" = split ] && [ "$C" = RU ]; then
+    fc_emit "warn route-split"
     echo "WARNING: a server in Hetzner sees a non-Russian address: part of your traffic goes around the filter"
     echo "(VPN rules on the router, a proxy, a VPN app with split routing). The scan will run, but it will not"
     echo "show your ISP filter. Better stop (Ctrl+C), turn the bypass off and start again."
@@ -387,7 +389,7 @@ default_out() {
 save_out() {
   [ -d "$OUT" ] && die "'$OUT' is a folder; give a file name (--out)"
   FC_PART=$(mktemp "$OUT.part.XXXXXX" 2>/dev/null) || die "could not write next to $OUT"
-  if cat "$1" > "$FC_PART" && mv -f "$FC_PART" "$OUT"; then FC_PART="" SAVED=1; return 0; fi
+  if cat "$1" > "$FC_PART" && mv -f "$FC_PART" "$OUT"; then FC_PART="" SAVED=1; fc_emit "saved $OUT"; return 0; fi
   rm -f "$FC_PART"; FC_PART=""
   die "could not save $OUT (is it open in another program?)"
 }
@@ -490,18 +492,22 @@ cmd_scan() {
   if [ "$QUICK" = 1 ]; then list=$(printf '%s\n' "$list" | awk -F'\t' '!seen[$1]++'); MODE=quick; fi
   if [ "$RETRY" -gt 0 ]; then RETRY_H=$RETRY; else RETRY_H=off; fi
   n=$(printf '%s\n' "$list" | grep -c .)
+  fc_emit "plan mode=$MODE total=$n retry=$RETRY_H"
   echo "Checking $n points, $JOBS at a time, up to ${MAXT}s each..."
   raw=$(tmpf)
   probe_list "$list" "$raw"
   retry_failed "$raw"
   # Save first, ask second: Ctrl+C at the question must not lose the scan.
   LINK=-
+  [ -n "$LINK_OPT" ] && LINK=$LINK_OPT
   { echo "$(header scan) $(completeness)"; cols "$SCAN_COLS tries"; cat "$raw"; } > "$raw.out"
   save_out "$raw.out"
-  ask_link
-  if [ "$LINK" != - ]; then
-    { echo "$(header scan) $(completeness)"; cols "$SCAN_COLS tries"; cat "$raw"; } > "$raw.out"
-    save_out "$raw.out"
+  if [ -z "$LINK_OPT" ]; then
+    ask_link
+    if [ "$LINK" != - ]; then
+      { echo "$(header scan) $(completeness)"; cols "$SCAN_COLS tries"; cat "$raw"; } > "$raw.out"
+      save_out "$raw.out"
+    fi
   fi
   summary "$OUT"
   echo
