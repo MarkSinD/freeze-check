@@ -1,0 +1,12 @@
+# freeze-check control journal: one line per observation made from abroad. status: ok, dead, redirect, tls.
+url	date	status	basis
+https://04b1329002c5cbec1aef4264f3db89af.ip.looking.house/100.mb	2026-11-25	dead	scan from Finland
+https://04b1329002c5cbec1aef4264f3db89af.ip.looking.house/100.mb	2026-11-27	tls	check-targets from Switzerland
+https://0e92e527e857700d89cdf9d64e21a4ec.ip.looking.house/100.mb	2026-11-25	redirect	scan from Finland: 301, 162 bytes
+https://0e92e527e857700d89cdf9d64e21a4ec.ip.looking.house/100.mb	2026-11-27	redirect	check-targets from Switzerland: 301, 162 bytes
+https://3d477df34f86324c2e1a5a193464ec0c.ip.looking.house/100.mb	2026-11-25	dead	scan from Finland
+https://3d477df34f86324c2e1a5a193464ec0c.ip.looking.house/100.mb	2026-11-27	ok	check-targets from Switzerland
+https://727029a73e0a5f1250a28a7467b71b05.ip.looking.house/100.mb	2026-11-25	dead	scan from Finland
+https://727029a73e0a5f1250a28a7467b71b05.ip.looking.house/100.mb	2026-11-27	ok	check-targets from Switzerland
+https://8758ca710d8ea3012aed2ab92960270e.ip.looking.house/100.mb	2026-11-25	dead	scan from Finland
+https://8758ca710d8ea3012aed2ab92960270e.ip.looking.house/100.mb	2026-11-27	tls	check-targets from Switzerland
