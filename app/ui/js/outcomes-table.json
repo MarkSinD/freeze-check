@@ -1,0 +1,69 @@
+{
+  "version": "1",
+  "limit": 262144,
+  "colors": {
+    "white": { "fill": "#ffffff", "ink": "#6b7280" },
+    "green": { "fill": "#1f7a40", "ink": "#ffffff" },
+    "yellow": { "fill": "#f2c230", "ink": "#1b1b1b" },
+    "red": { "fill": "#c53030", "ink": "#ffffff" },
+    "dark": { "fill": "#4a4f57", "ink": "#ffffff" },
+    "light": { "fill": "#c9ced6", "ink": "#1b1b1b" }
+  },
+  "groups": {
+    "G": { "label": "получено", "color": "green" },
+    "R": { "label": "прошло при повторе", "color": "yellow" },
+    "P": { "label": "частично", "color": "yellow" },
+    "S": { "label": "соединение открылось, данные перестали идти", "color": "red" },
+    "N": { "label": "защищённое соединение не установлено", "color": "dark" },
+    "X": { "label": "вне оценки", "color": "light" }
+  },
+  "pending": { "code": "pending", "group": "", "color": "white", "icon": "·", "text": "Ещё нет результата" },
+  "rules": [
+    { "when": { "verdict": ["FLAKY"] },
+      "code": "retry_ok", "group": "R", "icon": "↻", "text": "Прошло при повторе; объём повтора не записан" },
+    { "when": { "stage": ["http"] },
+      "code": "http", "group": "X", "icon": "–", "text": "Получен HTTP {http} вместо файла" },
+    { "when": { "stage": ["empty"] },
+      "code": "empty", "group": "X", "icon": "–", "text": "Сервер отдал пустой файл" },
+    { "when": { "stage": ["ok"], "verdict": ["PASS"], "bytes_min": 262144 },
+      "code": "got_full", "group": "G", "icon": "✓", "text": "Получен целевой объём (256 КБ)" },
+    { "when": { "stage": ["ok"], "verdict": ["PASS"] },
+      "code": "got_short", "group": "G", "icon": "✓", "text": "Получен весь ответ, {kb} КБ — меньше целевого объёма" },
+    { "when": { "stage": ["ok"], "verdict": ["SLOW"] },
+      "code": "partial", "group": "P", "icon": "½", "text": "Получена часть ({kb} КБ), передача не завершилась" },
+    { "when": { "stage": ["body"], "verdict": ["FROZEN"] },
+      "code": "stopped", "group": "S", "icon": "■", "text": "Передача остановилась на {kb} КБ" },
+    { "when": { "stage": ["body"], "verdict": ["NONE"] },
+      "code": "no_body", "group": "S", "icon": "■", "text": "Заголовки пришли, тело не началось" },
+    { "when": { "stage": ["noreply"], "scheme": ["https"], "t_tls_min": 1 },
+      "code": "no_reply_tls", "group": "S", "icon": "◌", "text": "TLS прошёл, ответ не пришёл" },
+    { "when": { "stage": ["noreply"] },
+      "code": "no_reply", "group": "S", "icon": "◌", "text": "Соединение открылось, ответ не пришёл" },
+    { "when": { "stage": ["tls"] },
+      "code": "no_tls", "group": "N", "icon": "×", "text": "Соединение открылось, TLS не завершён" },
+    { "when": { "stage": ["tcp_or_tls"] },
+      "code": "no_tcp_or_tls", "group": "N", "icon": "×", "text": "Соединение или TLS, не различено" },
+    { "when": { "stage": ["tcp"] },
+      "code": "no_tcp", "group": "N", "icon": "×", "text": "Соединение не установлено" },
+    { "when": { "stage": ["dns"] },
+      "code": "no_dns", "group": "N", "icon": "×", "text": "Имя не разрешилось" },
+    { "when": {},
+      "code": "unknown", "group": "X", "icon": "?", "text": "Неизвестное сочетание: {verdict}/{stage}" }
+  ],
+  "v1": {
+    "PASS": { "code": "got_v1", "group": "G", "icon": "✓", "text": "Получено; формат v1, стадия не записана" },
+    "SLOW": { "code": "partial", "group": "P", "icon": "½", "text": "Получена часть ({kb} КБ), передача не завершилась" },
+    "FROZEN": { "code": "stopped_v1", "group": "S", "icon": "■", "text": "Передача остановилась на {kb} КБ; формат v1" },
+    "NONE": { "code": "none_v1", "group": "N", "icon": "?", "text": "0 байт, стадия неизвестна; формат v1" },
+    "*": { "code": "unknown", "group": "X", "icon": "?", "text": "Неизвестное сочетание: {verdict}/-" }
+  },
+  "dead": { "code": "dead", "group": "X", "icon": "–", "text": "Точка не отвечала и в контроле ({from} — {to})" },
+  "notes": [
+    "Правила rules применяются сверху вниз, первое подошедшее выигрывает.",
+    "В when проверяются только указанные условия. verdict, stage, scheme — значение входит в список. bytes_min: bytes >= числа. t_tls_min: t_tls >= числа.",
+    "scheme — http или https, берётся из начала адреса точки.",
+    "Цвет исхода — цвет его группы (groups[group].color); у pending цвет свой.",
+    "{kb} = floor(bytes / 1024). {http}, {verdict}, {stage} — значения из строки. {from}, {to} — даты интервала контроля.",
+    "Правило dead применяется после rules: только если группа не G и не R и контроль точки на дату замера — сбой (см. T2.4)."
+  ]
+}
