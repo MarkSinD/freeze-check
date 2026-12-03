@@ -21,7 +21,10 @@ export function parseHeader(firstLine, secondLine) {
   const cmd = /^# freeze-check (\S+)/.exec(line);
   if (cmd && cmd[1] !== "scan") return fail("not-scan", cmd[1]);
   if (!line.startsWith("# freeze-check scan country=")) {
-    if (/\ttime$/.test(second) || /\ttime$/.test(line)) return fail("research-format");
+    // November 2026 research files: comment lines, then the column names (some with "time")
+    if (line.startsWith("#") && (/^verdict\tbytes\tasn\t/.test(second) || /\ttime$/.test(second))) {
+      return fail("research-format");
+    }
     return fail("not-freeze-check");
   }
   const country = (/^# freeze-check scan country=(\S+) label=/.exec(line) || [])[1] || "";
@@ -60,7 +63,8 @@ export function parse(text) {
   if (s.length > LIMITS.bytes) return fail("too-big");
   const lines = s.replace(/^\ufeff/, "").split("\n").map((l) => l.replace(/\r$/, ""));
   if (lines.length && lines[lines.length - 1] === "") lines.pop();
-  const head = parseHeader(lines[0] || "", lines[1] || "");
+  const firstData = lines.slice(1, 5).find((l) => !l.startsWith("#")) || "";
+  const head = parseHeader(lines[0] || "", firstData);
   if (!head.ok) return head;
   const columns = (lines[1] || "").split("\t");
   const need = head.format === "v2" ? COLS_V2 : COLS_V1;
