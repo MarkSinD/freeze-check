@@ -29,6 +29,7 @@ export function makeApi(key) {
   return {
     catalog: async () => (await get("/api/catalog")).json(),
     state: async () => (await get("/api/state")).json(),
+    observations: async () => (await get("/api/observations")).json(),
     run: (body) => post("/api/run", body),
     stop: () => post("/api/stop"),
     result: async () => (await get("/api/result")).text(),

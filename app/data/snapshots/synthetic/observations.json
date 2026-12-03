@@ -1,0 +1,100 @@
+{
+ "schema": 3,
+ "generated": "2026-12-02",
+ "classifier": "1",
+ "totals": {
+  "home": {
+   "reports": 6,
+   "people": 5,
+   "route_unconfirmed": 0,
+   "from": "2026-12-01",
+   "to": "2026-12-01"
+  },
+  "mobile": {
+   "reports": 1,
+   "people": 1,
+   "route_unconfirmed": 0,
+   "from": "2026-12-01",
+   "to": "2026-12-01"
+  }
+ },
+ "targets": [
+  {
+   "url": "https://u1.invalid/100.mb",
+   "home": {
+    "measured": 6,
+    "assessed": 6,
+    "people": 5,
+    "G": 5,
+    "R": 1,
+    "P": 0,
+    "S": 0,
+    "N": 0,
+    "X": 0
+   },
+   "mobile": {
+    "suppressed": true
+   }
+  },
+  {
+   "url": "https://u2.invalid/100.mb",
+   "home": {
+    "suppressed": true
+   },
+   "mobile": {
+    "suppressed": true
+   }
+  },
+  {
+   "url": "https://u3.invalid/100.mb",
+   "home": {
+    "measured": 6,
+    "assessed": 5,
+    "people": 5,
+    "G": 0,
+    "R": 0,
+    "P": 0,
+    "S": 4,
+    "N": 1,
+    "X": 1
+   },
+   "mobile": {
+    "suppressed": true
+   }
+  }
+ ],
+ "networks": [
+  {
+   "asn": "AS64500",
+   "home": {
+    "measured": 6,
+    "people": 5,
+    "received": 4,
+    "mixed": 2,
+    "failed": 0,
+    "no_data": 0,
+    "points_seen_min": 1,
+    "points_seen_max": 2
+   },
+   "mobile": {
+    "suppressed": true
+   }
+  },
+  {
+   "asn": "AS64501",
+   "home": {
+    "measured": 6,
+    "people": 5,
+    "received": 0,
+    "mixed": 0,
+    "failed": 5,
+    "no_data": 1,
+    "points_seen_min": 1,
+    "points_seen_max": 1
+   },
+   "mobile": {
+    "suppressed": true
+   }
+  }
+ ]
+}

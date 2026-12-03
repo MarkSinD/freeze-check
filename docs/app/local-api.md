@@ -59,6 +59,7 @@ Cache-Control: no-store
 | `POST /api/run` | да | начать замер | 201 `{"run":"<id>"}`; 409 `{"error":"busy"}`, если замер идёт |
 | `GET /api/events?since=<N>` | да | поток событий | 200, `application/x-ndjson` (раздел 7) |
 | `POST /api/stop` | да | остановить замер | 200 `{"stopping":true}`; 409 `{"error":"idle"}`, если замер не идёт |
+| `GET /api/observations` | да | наблюдения других участников (этап 8) | 200, снимок из `app/data` или `{"available": false, "reason": "missing" \| "hash" \| "schema"}` |
 | `GET /api/result` | да | итоговый файл последнего запуска | 200, `text/tab-separated-values; charset=utf-8`; 404, если файла нет |
 | `POST /api/quit` | да | остановить замер и завершить приложение | 200 `{"bye":true}` |
 

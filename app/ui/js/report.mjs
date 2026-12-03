@@ -7,11 +7,12 @@ import { parse, LIMITS } from "./parse.mjs";
 import { classify, applyControl } from "./outcomes.mjs";
 import { statusAt } from "./control.mjs";
 import { buildGrid, catalogFromRows } from "./grid.mjs";
-import { showPanel } from "./panel.mjs";
+import { showPanel, othersLines } from "./panel.mjs";
 
 const $ = (id) => document.getElementById(id);
 let table;
 let control = new Map();
+let obs = null;
 
 export function controlMap(list) {
   const m = new Map();
@@ -89,7 +90,8 @@ export function render(parsed, extra = {}) {
   legend();
   const grid = buildGrid($("grid"), catalog, "full", table, (p, cell) => {
     const it = items[p.id - 1];
-    showPanel($("panel"), table, p, it.row, it.o, { format: parsed.format, onClose: () => cell.focus() });
+    const extra = othersLines(obs, p, h.link).map((t) => el("p", { class: "note" }, t));
+    showPanel($("panel"), table, p, it.row, it.o, { format: parsed.format, onClose: () => cell.focus(), extra });
   });
   for (const it of items) grid.setOutcome(it.p.id, it.o);
   // the table, its filter and search
@@ -157,6 +159,7 @@ async function main() {
   try {
     const [st, cat] = [await api.state(), await api.catalog()];
     control = controlMap(cat.control);
+    try { obs = await api.observations(); } catch { obs = null; }
     if (st.run && st.run.hasFile) showText(await api.result(), T.savedIn(cat.resultsDir));
   } catch { /* no server data: the file picker still works */ }
 }

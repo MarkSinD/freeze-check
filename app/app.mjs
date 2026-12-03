@@ -1,7 +1,7 @@
 // Puts the server, the runner and the run state together (docs/app/local-api.md).
 import { readFileSync, existsSync, mkdirSync } from "node:fs";
 import { join, dirname } from "node:path";
-import { randomBytes } from "node:crypto";
+import { randomBytes, createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { createServer, HEADERS } from "./server.mjs";
 import { loadCatalog } from "./catalog.mjs";
@@ -11,6 +11,23 @@ import { parse } from "./ui/js/parse.mjs";
 import { parseControl } from "./ui/js/control.mjs";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
+
+// What other participants saw: the snapshot named in data/current.json, checked against its manifest.
+export function observations(dataDir) {
+  try {
+    const cur = JSON.parse(readFileSync(join(dataDir, "current.json"), "utf8"));
+    if (!/^[A-Za-z0-9._-]+$/.test(String(cur.snapshot))) return { available: false, reason: "missing" };
+    const dir = join(dataDir, "snapshots", cur.snapshot);
+    const man = JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8"));
+    const data = readFileSync(join(dir, "observations.json"));
+    if (createHash("sha256").update(data).digest("hex") !== man.files["observations.json"]) return { available: false, reason: "hash" };
+    const obs = JSON.parse(data.toString("utf8"));
+    if (obs.schema !== 3 || man.schema !== 3) return { available: false, reason: "schema" };
+    return { available: true, ...obs };
+  } catch {
+    return { available: false, reason: "missing" };
+  }
+}
 
 // cfg: { key, instance, resultsDir, impl?, test?: { bench } | { replay, delay }, uiDir?, root?, onQuit? }
 export function createApp(cfg) {
@@ -77,6 +94,7 @@ export function createApp(cfg) {
       }),
     },
     "GET /api/state": { key: true, fn: () => ok(state.snapshot()) },
+    "GET /api/observations": { key: true, fn: () => ok(observations(cfg.dataDir || join(root, "app", "data"))) },
     "POST /api/run": {
       key: true,
       fn: (req, res, body) => {

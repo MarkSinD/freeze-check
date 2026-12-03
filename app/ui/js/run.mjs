@@ -4,12 +4,12 @@ import { el, clear, header } from "./dom.mjs";
 import { takeKey, withKey, wireNav } from "./key.mjs";
 import { makeApi } from "./api.mjs";
 import { buildGrid } from "./grid.mjs";
-import { showPanel } from "./panel.mjs";
+import { showPanel, othersLines, othersSummaryText } from "./panel.mjs";
 import { classify, applyControl, rowObject } from "./outcomes.mjs";
 import { statusAt } from "./control.mjs";
 
 const $ = (id) => document.getElementById(id);
-let table, catalog, api, grid, control;
+let table, catalog, api, grid, control, obs = null;
 let mode = "quick", link = null;
 const pointRows = new Map(); // id -> { row, outcome, format }
 const retried = new Set();
@@ -103,7 +103,8 @@ function showOutcome(ev) {
 let lastInfo = null;
 function openPanel(point, cell) {
   const got = pointRows.get(point.id);
-  showPanel($("panel"), table, point, got ? got.row : null, got ? got.outcome : null, { onClose: () => cell.focus() });
+  const extra = othersLines(obs, point, link).map((t) => el("p", { class: "note" }, t));
+  showPanel($("panel"), table, point, got ? got.row : null, got ? got.outcome : null, { onClose: () => cell.focus(), extra });
 }
 
 async function follow(since) {
@@ -120,6 +121,7 @@ function showRun(runMode) {
   $("stop").textContent = T.stop;
   $("stop").onclick = async () => { $("stop").disabled = true; await api.stop(); };
   legend();
+  othersSummary();
   grid = buildGrid($("grid"), catalog, runMode, table, openPanel);
   counters();
 }
@@ -132,6 +134,13 @@ async function begin(anyCountry = false) {
   clear($("warns")); $("outcome").hidden = true; $("stop").hidden = false; $("stop").disabled = false;
   showRun(mode);
   follow(before.seq);
+}
+
+function othersSummary() {
+  const box = $("others") || el("div", { id: "others" });
+  clear(box);
+  for (const t of othersSummaryText(obs, link)) box.append(el("p", { class: "note" }, t));
+  $("legend").before(box);
 }
 
 function form() {
@@ -160,9 +169,11 @@ async function main() {
   table = await (await fetch("js/outcomes-table.json")).json();
   catalog = await api.catalog();
   control = controlMap(catalog.control);
+  try { obs = await api.observations(); } catch { obs = null; }
   const st = await api.state();
   if (st.run && st.run.phase !== "done") {
     mode = st.run.mode;
+    link = st.run.link;
     total = st.run.total;
     retryTotal = st.run.retryTotal;
     showRun(st.run.mode);
