@@ -18,15 +18,14 @@ export function parseHeader(firstLine, secondLine) {
   const line = clean(firstLine);
   const second = clean(secondLine);
   if (!line) return fail("empty");
+  const real = line.startsWith("# freeze-check scan country=");
+  // November 2026 research files: comment lines, then the seven v1 columns or the same with "time"
+  if (!real && line.startsWith("#") && (second === COLS_V1.join("\t") || second === COLS_V1.concat("time").join("\t"))) {
+    return fail("research-format");
+  }
   const cmd = /^# freeze-check (\S+)/.exec(line);
   if (cmd && cmd[1] !== "scan") return fail("not-scan", cmd[1]);
-  if (!line.startsWith("# freeze-check scan country=")) {
-    // November 2026 research files: comment lines, then the column names (some with "time")
-    if (line.startsWith("#") && (/^verdict\tbytes\tasn\t/.test(second) || /\ttime$/.test(second))) {
-      return fail("research-format");
-    }
-    return fail("not-freeze-check");
-  }
+  if (!real) return fail("not-freeze-check");
   const country = (/^# freeze-check scan country=(\S+) label=/.exec(line) || [])[1] || "";
   const labelStart = line.indexOf(" label=");
   const re = / date=(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ) v=(\d+) mode=/g;
