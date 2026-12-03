@@ -21,7 +21,7 @@ drive() {
   local name=$1 dir=$2; shift 2
   local log="$W/$name.log" line port key i st
   rm -rf "$W/home/freeze-check"
-  ( cd "$dir" && FREEZE_CHECK_HOME="$W/home" "$@" --no-open --port 0 --test-bench "$INFOW" > "$log" 2>&1 ) &
+  ( cd "$dir" && FREEZE_CHECK_HOME="$W/home" FREEZE_CHECK_TEST=1 "$@" --no-open --port 0 --test-bench "$INFOW" > "$log" 2>&1 ) &
   for i in $(seq 1 100); do grep -q 'Откройте: ' "$log" 2>/dev/null && break; sleep 0.3; done
   line=$(grep -m1 'Откройте: ' "$log")
   [ -n "$line" ] || { bad "$name: the app did not start"; cat "$log"; return; }

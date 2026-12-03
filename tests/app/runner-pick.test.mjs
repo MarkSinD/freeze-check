@@ -47,3 +47,20 @@ test("bench mode points everything at the bench", () => {
   assert.equal(e.FREEZE_IPECHO, "http://127.0.0.1:9/whoami-ru");
   assert.equal(e.FREEZE_IPINFO, "http://127.0.0.1:9/ipinfo");
 });
+
+test("a Windows command line is quoted so that spaces and quotes survive", async () => {
+  const { quoteWinArg, jobWrap } = await import("../../app/runner.mjs");
+  assert.equal(quoteWinArg("scan"), "scan");
+  assert.equal(quoteWinArg("C:/a b/x.sh"), '"C:/a b/x.sh"');
+  assert.equal(quoteWinArg('a"b'), '"a\\"b"');
+  assert.equal(quoteWinArg("C:\\dir x\\"), '"C:\\dir x\\\\"');
+  assert.equal(quoteWinArg(""), '""');
+  const w = jobWrap({ cmd: "C:\\Git\\bin\\bash.exe", args: ["C:/my app/freeze-check.sh", "scan"] }, { SystemRoot: "C:\\Windows", PATH: "p" }, "C:\\my app");
+  assert.match(w.cmd, /powershell\.exe$/);
+  assert.deepEqual(JSON.parse(w.env.FC_JOB_SPEC), { file: "C:\\Git\\bin\\bash.exe", arguments: '"C:/my app/freeze-check.sh" scan' });
+});
+test("settings that load code or write keys do not reach the scan", async () => {
+  const { childEnv } = await import("../../app/runner.mjs");
+  const e = childEnv({ PATH: "p", BASH_ENV: "x", NODE_OPTIONS: "y", SSLKEYLOGFILE: "z", CURL_HOME: "c", FC_JOB_SPEC: "s" }, null);
+  assert.deepEqual(Object.keys(e), ["PATH"]);
+});

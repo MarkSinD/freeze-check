@@ -9,6 +9,10 @@ import { parseLine } from "./ui/js/stream.mjs";
 // the services or the method through the environment. Test mode sets them on purpose.
 export const SCRIPT_ENV = ["FREEZE_TARGETS", "FREEZE_IPINFO", "FREEZE_TRACE", "FREEZE_IPECHO", "FREEZE_COUNTRY",
   "FREEZE_NET", "FREEZE_SOURCE_ONLY", "FC_WORK", "FC_PROXY", "FC_NOREVOKE", "JOBS", "MAXT", "RETRY_JOBS", "RETRY_PAUSE"];
+// Variables that would make bash, curl or node load somebody's code or settings, or write keys to a
+// file. The measuring process does not need them. (A program of the same user can still do anything
+// that user can: this only keeps a stray setting out of the scan.)
+export const UNSAFE_ENV = ["BASH_ENV", "ENV", "CURL_HOME", "SSLKEYLOGFILE", "NODE_OPTIONS", "FC_JOB_SPEC", "FREEZE_CHECK_TEST"];
 
 function gitBashPaths(env) {
   const out = [];
@@ -62,7 +66,7 @@ export function scanArgs(run, impl, platform = process.platform) {
 // test: null | { bench: { base, scenario } }
 export function childEnv(env, test) {
   const out = { ...env };
-  for (const k of Object.keys(out)) if (SCRIPT_ENV.includes(k.toUpperCase())) delete out[k];
+  for (const k of Object.keys(out)) if (SCRIPT_ENV.includes(k.toUpperCase()) || UNSAFE_ENV.includes(k.toUpperCase())) delete out[k];
   if (test && test.bench) {
     const b = test.bench;
     Object.assign(out, {
@@ -73,6 +77,25 @@ export function childEnv(env, test) {
   return out;
 }
 
+// One argument of a Windows command line, quoted the way programs split it back.
+export function quoteWinArg(a) {
+  if (a !== "" && /^[A-Za-z0-9_\-.:\/\\=]+$/.test(a)) return a;
+  return '"' + a.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/, "$1$1") + '"';
+}
+
+// Windows: run the command through app/win-job.ps1, inside a job object that ends the whole
+// process tree with the launcher. Git Bash starts curl in a way "taskkill /T" cannot follow.
+// run: { cmd, args }  ->  { cmd, args, env }
+export function jobWrap(run, env, root) {
+  const sys = env.SystemRoot || env.SYSTEMROOT || "C:\\Windows";
+  return {
+    cmd: join(sys, "System32", "WindowsPowerShell", "v1.0", "powershell.exe"),
+    args: ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", join(root, "app", "win-job.ps1")],
+    env: { ...env, FC_JOB_SPEC: JSON.stringify({ file: run.cmd, arguments: run.args.map(quoteWinArg).join(" ") }) },
+  };
+}
+export const JOB_FAILED = 97;   // exit code of win-job.ps1 when the job could not be set up
+
 const MAX_LINE = 8192;
 
 // opts: { cmd, args, env, outPath, onEvent(event) } -> { stop(), done: Promise<{outcome, hasFile, code}> }
@@ -81,7 +104,7 @@ export function runProcess(opts) {
   const child = spawn(opts.cmd, opts.args, {
     env: opts.env, stdio: ["ignore", "pipe", "pipe"], windowsHide: true, detached: !win,
   });
-  let stopped = false, end = null, saved = false, rest = "";
+  let stopped = false, end = null, saved = false, rest = "", events = 0;
   const dec = new TextDecoder("utf-8");
   const handle = (line) => {
     if (line.length > MAX_LINE) line = line.slice(0, MAX_LINE);
@@ -90,6 +113,7 @@ export function runProcess(opts) {
     if (ev.type === "bad") { opts.onEvent({ type: "warn", code: "bad-line" }); return; }
     if (ev.type === "end") end = ev;
     if (ev.type === "saved") saved = true;
+    events++;
     opts.onEvent(ev);
   };
   const outClosed = new Promise((res) => {
@@ -111,10 +135,11 @@ export function runProcess(opts) {
     try { hasFile = existsSync(opts.outPath) && statSync(opts.outPath).size > 0; } catch { hasFile = false; }
     let outcome = "error";
     if (stopped) outcome = "stopped";
-    else if (end && end.outcome === "complete" && code === 0) outcome = "complete";
+    // "complete" needs all three: the script said so, it exited with 0, and the file is there
+    else if (end && end.outcome === "complete" && code === 0 && hasFile) outcome = "complete";
     else if (end && end.outcome === "incomplete" && saved) outcome = "incomplete";
     else if (end && end.outcome === "refused-country") outcome = "refused-country";
-    return { outcome, hasFile, code };
+    return { outcome, hasFile, code, events };
   });
 
   function stop() {

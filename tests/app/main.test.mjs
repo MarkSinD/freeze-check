@@ -12,8 +12,8 @@ const main = here("../../app/main.mjs");
 const replay = here("../fixtures/stream-full.txt");
 const ADDR = /^Откройте: http:\/\/127\.0\.0\.1:(\d+)\/#k=([0-9a-f]{64})$/;
 
-function launch(args, home, cmd = process.execPath, pre = [main]) {
-  const p = spawn(cmd, [...pre, ...args], { env: { ...process.env, FREEZE_CHECK_HOME: home }, shell: cmd !== process.execPath });
+function launch(args, home, cmd = process.execPath, pre = [main], extraEnv = {}) {
+  const p = spawn(cmd, [...pre, ...args], { env: { ...process.env, FREEZE_CHECK_HOME: home, FREEZE_CHECK_TEST: "1", ...extraEnv }, shell: cmd !== process.execPath });
   let out = "";
   const first = new Promise((res) => {
     p.stdout.on("data", (c) => { out += c; const l = out.split("\n")[0]; if (out.includes("\n")) res(l.trim()); });
@@ -95,4 +95,23 @@ test("a clean exit removes the lock", async () => {
   });
   await l.done;
   assert.ok(!existsSync(join(h, "freeze-check", "app.lock")));
+});
+
+test("two copies started at the same moment: one runs, the other exits with code 3", { timeout: 60000 }, async () => {
+  for (let i = 0; i < 3; i++) {
+    const h = home();
+    const a = launch(["--no-open", "--port", "0", "--test-replay", replay], h);
+    const b = launch(["--no-open", "--port", "0", "--test-replay", replay], h);
+    const [fa, fb] = await Promise.all([a.first, b.first]);
+    assert.equal([fa, fb].filter((l) => ADDR.test(l)).length, 1, `round ${i}: ${fa} | ${fb}`);
+    const [winner, loser] = ADDR.test(fa) ? [a, b] : [b, a];
+    assert.equal(await loser.done, 3);
+    await stop(winner);
+  }
+});
+
+test("the test options are refused unless FREEZE_CHECK_TEST=1", async () => {
+  const l = launch(["--no-open", "--port", "0", "--test-replay", replay], home(), process.execPath, [main], { FREEZE_CHECK_TEST: "" });
+  assert.equal(await l.done, 1);
+  assert.doesNotMatch(l.out(), /Откройте/);
 });

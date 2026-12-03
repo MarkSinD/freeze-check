@@ -1,7 +1,7 @@
 // The local HTTP server: only 127.0.0.1, a key per run, Host and Origin checked on every request
 // (docs/app/local-api.md, sections 2-4). Only built-in modules.
 import http from "node:http";
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { readdirSync, readFileSync, lstatSync } from "node:fs";
 import { join, extname, relative, sep } from "node:path";
 import { timingSafeEqual } from "node:crypto";
 
@@ -21,8 +21,10 @@ export function staticList(uiDir) {
   const walk = (d) => {
     for (const name of readdirSync(d)) {
       const p = join(d, name);
-      if (statSync(p).isDirectory()) walk(p);
-      else if (TYPES[extname(name)]) out.set(relative(uiDir, p).split(sep).join("/"), p);
+      const st = lstatSync(p);          // lstat: a link is never followed, so nothing outside uiDir is served
+      if (st.isSymbolicLink()) continue;
+      if (st.isDirectory()) walk(p);
+      else if (st.isFile() && TYPES[extname(name)]) out.set(relative(uiDir, p).split(sep).join("/"), p);
     }
   };
   walk(uiDir);

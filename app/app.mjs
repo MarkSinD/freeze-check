@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { createServer, HEADERS } from "./server.mjs";
 import { loadCatalog } from "./catalog.mjs";
 import { RunState } from "./state.mjs";
-import { pickImpl, scanArgs, childEnv, runProcess, realUname } from "./runner.mjs";
+import { pickImpl, scanArgs, childEnv, runProcess, realUname, jobWrap, JOB_FAILED } from "./runner.mjs";
 import { parse } from "./ui/js/parse.mjs";
 import { parseControl } from "./ui/js/control.mjs";
 
@@ -66,9 +66,7 @@ export function createApp(cfg) {
     }
     state.startRun({ id, ...body });
     lastFile = null;
-    const run = runProcess({ cmd, args, env, outPath, onEvent: (e) => state.apply(e) });
-    current = run;
-    run.done.then((res) => {
+    const finish = (res) => {
       let rows = [];
       if (res.hasFile) {
         lastFile = outPath;
@@ -77,6 +75,25 @@ export function createApp(cfg) {
       }
       state.finish(res, rows);
       current = null;
+    };
+    // On Windows the scan runs inside a job object, so Stop, Quit and Ctrl+C end every process it
+    // started. If the job cannot be set up (a locked-down PowerShell), run without it and say so.
+    const useJob = process.platform === "win32" && !(cfg.test && cfg.test.replay) && cfg.job !== false;
+    const launch = (job) => {
+      const s = job ? jobWrap({ cmd, args }, env, root) : { cmd, args, env };
+      return runProcess({ ...s, outPath, onEvent: (e) => state.apply(e) });
+    };
+    let stopAsked = false;
+    const first = launch(useJob);
+    current = { stop: () => { stopAsked = true; first.stop(); }, done: null };
+    current.done = first.done.then((res) => {
+      if (useJob && res.code === JOB_FAILED && res.events === 0 && !stopAsked) {
+        state.apply({ type: "warn", code: "no-job" });
+        const second = launch(false);
+        current.stop = () => second.stop();
+        return second.done.then(finish);
+      }
+      return finish(res);
     });
     return id;
   }
@@ -109,6 +126,7 @@ export function createApp(cfg) {
       key: true,
       fn: () => {
         if (!current) return ok({ error: "idle" }, 409);
+        if (state.run) state.run.phase = "stopping";
         current.stop();
         return ok({ stopping: true });
       },
@@ -141,13 +159,21 @@ export function createApp(cfg) {
     "POST /api/quit": {
       key: true,
       fn: () => {
-        if (current) current.stop();
-        setTimeout(() => { server.close(); if (cfg.onQuit) cfg.onQuit(); }, 50);
+        setTimeout(async () => { await quit(); if (cfg.onQuit) cfg.onQuit(); }, 50);
         return ok({ bye: true });
       },
     },
   };
   const server = createServer({ key: cfg.key, uiDir: cfg.uiDir || join(root, "app", "ui"), routes });
-  return { server, state, catalog, quit: () => { if (current) current.stop(); server.close(); } };
+  // Ends the scan's own processes and waits (at most 8 s) until they are gone; only then closes.
+  async function quit() {
+    const run = current;
+    if (run) {
+      run.stop();
+      await Promise.race([run.done, new Promise((r) => setTimeout(r, 8000))]);
+    }
+    server.close();
+  }
+  return { server, state, catalog, quit };
 }
 

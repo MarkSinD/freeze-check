@@ -44,3 +44,12 @@ process.stdout.write(b.subarray(0, 14)); setTimeout(() => { process.stdout.write
   assert.equal(events.length, 2);
   assert.deepEqual(events[1], { type: "end", outcome: "complete", code: 0 });
 });
+
+test("complete without a result file is an error, not a success", async () => {
+  const d = mkdtempSync(join(tmpdir(), "fc-nofile-"));
+  const r = await runProcess({
+    cmd: process.execPath, args: ["-e", "console.log('@fc start 2'); console.log('@fc end complete code=0')"],
+    env: process.env, outPath: join(d, "none.tsv"), onEvent() {},
+  }).done;
+  assert.deepEqual([r.outcome, r.hasFile, r.code], ["error", false, 0]);
+});

@@ -39,7 +39,7 @@ def expected_codes(name):
 class App:
     def __init__(self, *args, ui=None):
         self.home = tempfile.mkdtemp(prefix="fc-e2e-")
-        env = dict(os.environ, FREEZE_CHECK_HOME=self.home)
+        env = dict(os.environ, FREEZE_CHECK_HOME=self.home, FREEZE_CHECK_TEST="1")
         cmd = ["node", os.path.join(ROOT, "app", "main.mjs"), "--no-open", "--port", "0", *args]
         if ui:
             cmd += ["--test-ui", ui]
