@@ -19,6 +19,8 @@ script should report, e.g. "expect:body" or "expect:ok+FLAKY". Runs until killed
   /zero-complete  200 with a complete, empty body                             -> empty (NONE)
   /cut-large 200 of 200 000 bytes, closes after 100 000                       -> ok (SLOW, curl rc 18)
   /echo-ru, /echo-foreign, /echo-v6, /echo-junk   fake "what is my IP" answers (documentation addresses)
+  /whoami-ru, -foreign, -v6, -nocc, -lower, -junk  fake ident.me/json answers: a JSON with ip and cc
+  /_requests, /_requests/clear     every request the bench saw (path and headers), and a reset
   /ipinfo/country, /ipinfo/org, /ipinfo/<address>/country   fake ipinfo.io for the route check
   silent TCP port, asked over https: accepts, never answers TLS   -> tcp_or_tls (curl 8 cannot tell)
   garbage TLS port: answers a TLS hello with plain text            -> tls (curl rc 35)
@@ -38,6 +40,7 @@ import time
 KB = 1024
 HANG = 60          # seconds a stalled answer stays open (curl gives up after ~6 s of silence)
 hits = {}
+reqlog = []        # every request the bench saw, for tests that check what the script sends
 lock = threading.Lock()
 
 
@@ -79,6 +82,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def do_GET(self):
         p = self.path.split("?")[0]
+        if not p.startswith("/_requests"):
+            with lock:
+                reqlog.append(f"GET {self.path} | " + "; ".join(f"{k}: {v}" for k, v in self.headers.items()))
         with lock:
             hits[p] = hits.get(p, 0) + 1
             n = hits[p]
@@ -126,6 +132,25 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.head(200, 0)
             elif p == "/cut-large":
                 self.head(200, 200_000); self.wfile.write(blob(100_000)); self.close_connection = True
+            elif p == "/_requests":
+                with lock:
+                    log = "\n".join(reqlog) + "\n"
+                self.text(log)
+            elif p == "/_requests/clear":
+                with lock:
+                    reqlog.clear()
+                self.text("ok\n")
+            elif p.startswith("/whoami-"):
+                # fake ident.me/json; documentation-range addresses, never real ones
+                body = {
+                    "/whoami-ru": '{"ip":"198.51.100.7","aso":"Test Net","asn":64496,"continent":"EU","cc":"RU","country":"Russia","city":"Testgrad"}',
+                    "/whoami-foreign": '{"ip":"203.0.113.9","aso":"Test Net","asn":64497,"continent":"EU","cc":"FI","country":"Finland","city":"Testby"}',
+                    "/whoami-v6": '{"ip":"2001:db8::1","aso":"Test Net","asn":64497,"continent":"EU","cc":"FI","country":"Finland"}',
+                    "/whoami-nocc": '{"ip":"198.51.100.7","country":"Russia"}',
+                    "/whoami-lower": '{"ip":"198.51.100.7","cc":"ru"}',
+                    "/whoami-junk": "face",
+                }.get(p, "")
+                self.text(body)
             elif p.startswith("/echo-"):
                 # fake "what is my IP" services; documentation-range addresses, never real ones
                 body = {"/echo-ru": "198.51.100.7\n", "/echo-foreign": "203.0.113.9\n",
