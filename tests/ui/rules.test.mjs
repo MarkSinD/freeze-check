@@ -37,7 +37,7 @@ export function problems(dir) {
     }
     // Russian lives in text.ru.mjs; outcomes.mjs and control.mjs hold the detail labels and "н. в." of the
     // specification, because Node tests and the data build use them without a page
-    const RU_OK = ["text.ru.mjs", "outcomes.mjs", "control.mjs"];
+    const RU_OK = ["text.ru.mjs", "outcomes.mjs", "control.mjs", "clean.mjs"]; // clean.mjs: the fixed format of the summary line
     if (f.endsWith(".mjs") && !RU_OK.some((n) => f.endsWith(n)) && /[А-Яа-яЁё]/.test(text.replace(/\/\/.*$/gm, ""))) found.push(`${f}: Russian text outside text.ru.mjs`);
   }
   return found;

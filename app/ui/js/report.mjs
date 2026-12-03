@@ -8,11 +8,13 @@ import { classify, applyControl } from "./outcomes.mjs";
 import { statusAt } from "./control.mjs";
 import { buildGrid, catalogFromRows } from "./grid.mjs";
 import { showPanel, othersLines } from "./panel.mjs";
+import { showShare } from "./share.mjs";
 
 const $ = (id) => document.getElementById(id);
 let table;
 let control = new Map();
 let obs = null;
+let serverCatalog = null;
 
 export function controlMap(list) {
   const m = new Map();
@@ -87,6 +89,11 @@ export function render(parsed, extra = {}) {
     return { p, row, o };
   });
   $("counts").textContent = T.countsLine(counts);
+  const sb = $("shareBtn");
+  $("share").hidden = true;
+  sb.textContent = T.share.button;
+  sb.hidden = !(parsed.format === "v2" && serverCatalog);
+  sb.onclick = () => showShare($("share"), table, parsed, serverCatalog);
   legend();
   const grid = buildGrid($("grid"), catalog, "full", table, (p, cell) => {
     const it = items[p.id - 1];
@@ -159,6 +166,7 @@ async function main() {
   try {
     const [st, cat] = [await api.state(), await api.catalog()];
     control = controlMap(cat.control);
+    serverCatalog = cat;
     try { obs = await api.observations(); } catch { obs = null; }
     if (st.run && st.run.hasFile) showText(await api.result(), T.savedIn(cat.resultsDir));
   } catch { /* no server data: the file picker still works */ }

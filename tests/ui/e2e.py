@@ -446,7 +446,43 @@ def sc_big(b):
         app.close()
 
 
-SCENARIOS = {"full": sc_full, "incomplete": sc_incomplete, "crash": sc_crash, "stop": sc_stop, "second-tab": sc_second_tab,
+# ---------------- sending (stage 9) ----------------
+
+def sc_share(b):
+    app = App("--test-replay", os.path.join(FX, "stream-full.txt"), "--test-delay", "0")
+    try:
+        page = b.new_page()
+        page.goto(app.url)
+        start_run(page, mode="full")
+        wait_text(page, "Замер завершён.")
+        page.click("text=Посмотреть итог")
+        wait_text(page, "Строк в файле")
+        page.click("#shareBtn")
+        line = page.input_value("#shareLine")
+        check("share: the summary line", line.startswith("freeze-check app | 2026-12-01 | AS64496 | home | full 14 |"), line)
+        with page.expect_download() as dl:
+            page.click("text=Сохранить файл")
+        saved = open(dl.value.path(), encoding="utf-8").read()
+        check("share: the saved file is what the page shows", saved == page.input_value("#shareFile"))
+        href = page.get_attribute("text=Открыть форму отчёта", "href")
+        check("share: the form address is fixed", href == "https://github.com/MarkSinD/freeze-check/issues/new?template=freeze-check-result.yml", href)
+        rel = page.get_attribute("text=Открыть форму отчёта", "rel")
+        check("share: the form opens without a referrer", rel and "noreferrer" in rel, str(rel))
+        reqs = record(page, app.base)
+        open_file(page, "secret-marks.tsv")
+        page.wait_for_timeout(200)
+        page.click("#shareBtn")
+        page.wait_for_timeout(200)
+        check("share: no mark in the cleaned file", "SECRET-MARK" not in page.input_value("#shareFile") + page.input_value("#shareLine"))
+        check("share: no request carries a mark", not [u for _, u, body in reqs if "SECRET-MARK" in (u + (body or ""))])
+        open_file(page, "v1.tsv")
+        page.wait_for_timeout(200)
+        check("share: no button for v1", page.is_hidden("#shareBtn"))
+    finally:
+        app.close()
+
+
+SCENARIOS = {"share": sc_share, "full": sc_full, "incomplete": sc_incomplete, "crash": sc_crash, "stop": sc_stop, "second-tab": sc_second_tab,
              "no-key": sc_nokey, "refused": sc_refused, "real": sc_real,
              "report": sc_report, "files": sc_files, "headers": sc_headers, "private": sc_private, "negative": sc_negative,
              "width": sc_width, "keyboard": sc_keyboard, "big": sc_big}
