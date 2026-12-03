@@ -28,7 +28,7 @@ function cleanHeader(h) {
     tls: pick(h.tls, TLS, "unknown"), os: pick(h.os, OS, "other"), jobs: num(h.jobs),
     retry: /^(\d{1,2}|off|skipped)$/.test(String(h.retry || "")) ? String(h.retry) : "unknown",
     expected: num(h.expected), missing: num(h.missing), missing_retries: num(h.missing_retries),
-    curl: /^\d{1,3}(\.\d{1,3}){1,3}$/.test(h.curl || "") ? h.curl : "unknown",
+    curl: /^\d{1,2}\.\d{1,3}\.\d{1,3}$/.test(h.curl || "") ? h.curl : "unknown",   // three numbers; four would be an address
   };
   let line = "# freeze-check scan " + ORDER.map((k) => `${k}=${f[k]}`).join(" ");
   if (h.impl === "ps") line += " impl=ps";

@@ -84,7 +84,7 @@ function showOutcome(ev) {
   const box = clear($("outcome"));
   box.hidden = false;
   const report = el("button", { type: "button", onclick: () => { location.href = withKey("/report.html"); } }, T.seeReport);
-  const again = el("button", { type: "button", class: "secondary", onclick: () => location.reload() }, T.again);
+  const again = el("button", { type: "button", class: "secondary", onclick: () => { location.replace(withKey("/")); location.reload(); } }, T.again);
   let text;
   if (ev.outcome === "complete") text = T.done.complete;
   else if (ev.outcome === "incomplete") text = T.done.incomplete;

@@ -188,6 +188,11 @@ def sc_stop(b):
         page.click("#stop")
         wait_text(page, "Замер остановлен, файл не сохранён.")
         check("stop: text shown", True)
+        # "start again" must bring the form back with the key kept, not the "open the link again" page
+        page.click("text=Начать заново")
+        page.wait_for_selector("input[name=link]")
+        check("stop: start again shows the form", page.locator("#nokey").is_hidden())
+        check("stop: the key is not left in the address", "#k=" not in page.url)
     finally:
         app.close()
 

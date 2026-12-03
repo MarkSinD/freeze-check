@@ -14,7 +14,7 @@
     "R": { "label": "прошло при повторе", "color": "yellow" },
     "P": { "label": "частично", "color": "yellow" },
     "S": { "label": "соединение открылось, данные перестали идти", "color": "red" },
-    "N": { "label": "защищённое соединение не установлено", "color": "dark" },
+    "N": { "label": "соединение не установлено", "color": "dark" },
     "X": { "label": "вне оценки", "color": "light" }
   },
   "pending": { "code": "pending", "group": "", "color": "white", "icon": "·", "text": "Ещё нет результата" },

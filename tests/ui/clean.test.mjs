@@ -72,3 +72,14 @@ test("real tls, os and curl values pass", () => {
   assert.match(h, / retry=off /);
   assert.match(h, / curl=8\.11\.0$/);
 });
+test("an address in the curl field does not pass", () => {
+  for (const bad of ["198.51.100.7", "8.11", "8.11.0-DEV", "2001:db8::1"]) {
+    const r = buildClean(table, Object.assign(fx("v2-full.tsv"), {}), catalog);
+    const p = fx("v2-full.tsv");
+    p.header.curl = bad;
+    const out = buildClean(table, p, catalog);
+    assert.match(out.text.split("\n")[0], / curl=unknown$/, bad);
+    assert.ok(!out.text.includes(bad) && !out.line.includes(bad), bad);
+    assert.ok(r.text.length > 0);
+  }
+});
