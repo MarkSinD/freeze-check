@@ -4,8 +4,11 @@
 
 FOLDER holds one subfolder per earlier release, each with observations.json. For every cell (a point
 or a network for home or mobile, and the totals) the last release where the cell had numbers is the
-reference: if the number of people grew by 1 or 2, fell, or the cell is now hidden, the old numbers
-stay (with "held": true). Otherwise the new numbers go out.
+reference. New numbers go out only in two cases: at least three new people joined the cell, or
+neither the people nor the reports changed (then only the classification or the control journal
+moved the numbers). In every other case the old numbers stay (with "held": true): one or two new
+people, fewer people, a hidden cell, or new reports from people who were already counted. The last
+case matters: the same number of people with one more report would show that one report's result.
 """
 import argparse
 import json
@@ -27,14 +30,20 @@ def has_numbers(cell):
     return isinstance(cell, dict) and "people" in cell and not cell.get("suppressed")
 
 
+def reports_of(cell):
+    """Reports behind a cell: "measured" for a point or a network, "reports" for the totals."""
+    return cell.get("measured", cell.get("reports", 0))
+
+
 def decide(new, old):
     """new, old: cells; old is the last published cell with numbers or None. Returns (cell, held)."""
     if old is None:
         return new, False
     if not has_numbers(new):
         return {**old, "held": True}, True
-    d = new["people"] - old["people"]
-    if d == 0 or d >= 3:
+    dp = new["people"] - old["people"]
+    dr = reports_of(new) - reports_of(old)
+    if dp >= 3 or (dp == 0 and dr == 0):
         return new, False
     return {**old, "held": True}, True
 

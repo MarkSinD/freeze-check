@@ -40,6 +40,12 @@ cases = [
     (cell(6, G=6), cell(6, G=5, S=1), "new"),
     (cell(6, G=6), {"suppressed": True}, "old"),
     (None, cell(5, G=5), "new"),
+    # the same people, one more report: it would show that one report's result
+    (cell(6, G=6), dict(cell(6, G=6, S=1), measured=7, assessed=7), "old"),
+    # the same people, three more reports: still only people already counted
+    (cell(6, G=6), dict(cell(6, G=6, S=3), measured=9, assessed=9), "old"),
+    # three new people together with new reports from old ones
+    (cell(6, G=6), dict(cell(9, G=8, S=3), measured=11, assessed=11), "new"),
 ]
 n = 0
 for old, new, want in cases:
@@ -50,5 +56,16 @@ for old, new, want in cases:
         assert got == new, (old, new, got)
     else:
         assert got.get("held") and {k: v for k, v in got.items() if k != "held"} == old, (old, new, got)
+    n += 1
+# the totals follow the same rule, by their "reports"
+old_t = {"reports": 10, "people": 10}
+for new_t, want in (({"reports": 11, "people": 10}, "old"), ({"reports": 14, "people": 13}, "new"), ({"reports": 10, "people": 10}, "new")):
+    prev = snap(cell(5, G=5), "2026-12-01"); prev["totals"]["home"] = dict(old_t)
+    cur = snap(cell(5, G=5), "2026-12-08"); cur["totals"]["home"] = dict(new_t)
+    got = D.apply(cur, [prev])[0]["totals"]["home"]
+    if want == "new":
+        assert got == new_t, (new_t, got)
+    else:
+        assert got == {**old_t, "held": True}, (new_t, got)
     n += 1
 print(f"diff ok: {n}")
