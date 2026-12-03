@@ -14,7 +14,9 @@ function cleanHeader(h) {
   if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(h.date || "")) throw Object.assign(new Error("bad-date"), { code: "bad-date" });
   if (!["quick", "full"].includes(h.mode)) throw Object.assign(new Error("bad-header"), { code: "bad-header" });
   const pick = (v, list, def) => (list.includes(v) ? v : def);
-  const word = (v) => (/^[a-z0-9]{1,20}$/.test(v || "") ? v : "unknown");
+  // Only values the scripts can write: a free word could carry a name or a note.
+  const TLS = ["schannel", "securetransport", "libressl", "openssl", "gnutls", "mbedtls", "wolfssl", "rustls", "unknown"];
+  const OS = ["linux", "macos", "windows", "other"];
   const num = (v) => (intIn(v, 0, 100000) ? String(Number(v)) : "0");
   const net = (/^(AS\d+)/.exec(h.net || "") || [])[1] || "unknown";
   const f = {
@@ -23,10 +25,10 @@ function cleanHeader(h) {
     link: pick(h.link, ["home", "mobile", "office", "-"], "-"),
     route: pick(h.route, ["direct", "split", "unknown", "off"], "unknown"),
     proxy_env: pick(h.proxy_env, ["no", "yes", "used"], "unknown"),
-    tls: word(h.tls), os: word(h.os), jobs: num(h.jobs),
-    retry: /^(\d+|off|skipped)$/.test(String(h.retry || "")) ? String(h.retry) : "unknown",
+    tls: pick(h.tls, TLS, "unknown"), os: pick(h.os, OS, "other"), jobs: num(h.jobs),
+    retry: /^(\d{1,2}|off|skipped)$/.test(String(h.retry || "")) ? String(h.retry) : "unknown",
     expected: num(h.expected), missing: num(h.missing), missing_retries: num(h.missing_retries),
-    curl: /^[0-9A-Za-z.-]{1,20}$/.test(h.curl || "") ? h.curl : "unknown",
+    curl: /^\d{1,3}(\.\d{1,3}){1,3}$/.test(h.curl || "") ? h.curl : "unknown",
   };
   let line = "# freeze-check scan " + ORDER.map((k) => `${k}=${f[k]}`).join(" ");
   if (h.impl === "ps") line += " impl=ps";

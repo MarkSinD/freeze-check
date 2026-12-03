@@ -52,3 +52,23 @@ test("a long net and a strange curl version are cut", () => {
   assert.match(first, / tls=unknown /);
   assert.match(first, / curl=unknown$/);
 });
+
+// A header field that the scripts fill from a fixed list must not carry a free word.
+const withHeader = (changes) => {
+  const p = fx("v2-full.tsv");
+  Object.assign(p.header, changes);
+  return buildClean(table, p, catalog).text.split("\n")[0];
+};
+test("tls, os and curl take only values the scripts write", () => {
+  const h = withHeader({ tls: "ivanov", os: "mylaptop", curl: "petrov-home", retry: "123456" });
+  assert.match(h, / tls=unknown os=other /);
+  assert.match(h, / retry=unknown /);
+  assert.match(h, / curl=unknown$/);
+  assert.ok(!/ivanov|mylaptop|petrov/.test(h));
+});
+test("real tls, os and curl values pass", () => {
+  const h = withHeader({ tls: "schannel", os: "windows", curl: "8.11.0", retry: "off" });
+  assert.match(h, / tls=schannel os=windows /);
+  assert.match(h, / retry=off /);
+  assert.match(h, / curl=8\.11\.0$/);
+});
