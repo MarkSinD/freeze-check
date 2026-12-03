@@ -1,0 +1,47 @@
+name: test
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+        node: [22, 24]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Node tests
+        run: |
+          out=$(node --test "tests/**/*.test.mjs" 2>&1); code=$?
+          echo "$out" | tail -n 12
+          echo "$out" | grep -Eq '^# tests [1-9]' || { echo "no tests found"; exit 1; }
+          exit $code
+      - name: Script tests on the bench
+        run: bash tests/run.sh
+      - name: Stream mode
+        run: bash tests/stream/run.sh
+      - name: Scenario on the real script
+        run: bash tests/scenario/check-real.sh
+      - name: Stream mode in PowerShell
+        if: runner.os == 'Windows'
+        run: bash tests/stream/run-ps.sh
+      - name: Launch from an empty folder
+        run: bash tests/app/launch.sh
