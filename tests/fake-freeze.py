@@ -100,6 +100,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.wfile.write(blob(end + 1))
             elif p == "/small":
                 self.head(200, 10 * KB); self.wfile.write(blob(10 * KB))
+            elif p == "/slow-first":
+                time.sleep(4)
+                self.head(200, 300 * KB); self.wfile.write(blob(300 * KB))
             elif p == "/slow":
                 self.head(200, 300 * KB); self.wfile.write(blob(100 * KB)); self.stall()
             elif p == "/body":
@@ -226,6 +229,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--targets", required=True, help="where to write the targets file")
     ap.add_argument("--seconds", type=int, default=0, help="stop after this many seconds (0 = never)")
+    ap.add_argument("--scenario-targets", help="also write the 14-point app scenario here")
+    ap.add_argument("--info", help="write the bench address and ports here as JSON")
     a = ap.parse_args()
 
     srv = Server(("127.0.0.1", 0), Handler)
@@ -256,6 +261,38 @@ def main():
         f.write("asn\towner\tbrand\tcountry\turl\thome_ru\tmobile_ru\n")
         for asn, owner, brand, url in rows:
             f.write(f"{asn}\t{owner}\t{brand}\tLocal\t{url}\t-\t-\n")
+    if a.scenario_targets:
+        # the 14-point scenario of the app (docs: tasks/freeze-check-app/specs/scenario.md)
+        sc = [
+            ("AS16276", "OVH SAS", f"{base}/slow-first"),
+            ("AS16276", "OVH SAS", f"{base}/ok?p2"),
+            ("AS16276", "OVH SAS", f"{base}/body"),
+            ("AS24940", "Hetzner Online GmbH", f"https://127.0.0.1:{tp}/100.mb"),
+            ("AS24940", "Hetzner Online GmbH", f"{base}/noreply"),
+            ("AS64500", "Test Net A", f"{base}/range"),
+            ("AS64500", "Test Net A", f"{base}/small"),
+            ("AS64500", "Test Net A", f"{base}/flaky"),
+            ("AS64501", "Test Net B", f"{base}/moved"),
+            ("AS64501", "Test Net B", f"http://127.0.0.1:{cp}/100.mb"),
+            ("AS64501", "Test Net B", f"{base}/ok?p11"),
+            ("AS64502", "Test Net C", f"{base}/slow"),
+            ("AS64502", "Test Net C", f"{base}/zero-complete"),
+            ("AS64502", "Test Net C", f"{base}/ok?p14"),
+        ]
+        with open(a.scenario_targets, "w", encoding="utf-8", newline="\n") as f:
+            f.write("# freeze-check app scenario on the test bench (tests/fake-freeze.py)\n")
+            f.write("asn\towner\tbrand\tcountry\turl\thome_ru\tmobile_ru\n")
+            for asn, owner, url in sc:
+                f.write(f"{asn}\t{owner}\tScenario\tLocal\t{url}\t-\t-\n")
+    if a.info:
+        import json
+        import os
+        tmp = a.info + ".part"
+        with open(tmp, "w", encoding="utf-8", newline="\n") as f:
+            json.dump({"base": base, "targets": os.path.abspath(a.targets),
+                       "scenario": os.path.abspath(a.scenario_targets) if a.scenario_targets else "",
+                       "silent": tp, "closed": cp}, f)
+        os.replace(tmp, a.info)
     print(f"fake-freeze: http 127.0.0.1:{hp}, silent tcp {tp}, garbage tls {gp}, closed {cp}; targets in {a.targets}", flush=True)
     t0 = time.time()
     while not a.seconds or time.time() - t0 < a.seconds:
