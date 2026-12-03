@@ -16,6 +16,8 @@
 #   --no-ask          do not ask for the connection type at the end
 #   --use-proxy       allow the proxy settings from the environment
 #   --label TEXT      free-form note saved in the results
+#   --link KIND       connection type without the question: home, mobile or office
+#   --stream          also print a service line for every checked point (for the freeze-check app)
 #
 # Only `scan` is here. url, cdn, owner, serve, summary and check-targets are in freeze-check.sh.
 # Privacy: nothing is uploaded anywhere; the results stay with you and hold no IP address of yours.
@@ -41,7 +43,12 @@ $Trace = EnvOr 'FREEZE_TRACE' 'https://www.cloudflare.com/cdn-cgi/trace'
 $IpEcho = EnvOr 'FREEZE_IPECHO' 'https://ident.me/json'
 $Nets15 = '16276:OVH 63023:GTHost 36352:HostPapa 14061:DigitalOcean 9009:M247 20473:Vultr 62240:Clouvider 42708:Glesys 20860:iomart 24940:Hetzner 12876:Scaleway 53667:FranTech 62563:GlobalTeleHost 42831:UK_Dedicated 199741:TransitX'.Split(' ')
 
-function Fail($m) { Write-Host "freeze-check: $m"; exit 2 }
+$Stream = $false
+# --stream: service lines for the app (docs/app/stream-protocol.md). No-ops without --stream.
+function Emit([string]$s) { if ($Stream) { [Console]::Out.Write("@fc $s`n"); [Console]::Out.Flush() } }
+function Quit([int]$code, [string]$outcome) { Emit "end $outcome code=$code"; exit $code }
+function Fail($m) { Write-Host "freeze-check: $m"; Quit 2 'error' }
+trap { Write-Host "freeze-check: $_"; Quit 1 'error' }
 function Help {       # the comment block at the top of this file
     foreach ($l in [IO.File]::ReadAllLines($PSCommandPath, [Text.Encoding]::UTF8)) {
         if (-not $l.StartsWith('#')) { break }
@@ -54,7 +61,7 @@ $Cmd = 'help'
 if ($args.Count -gt 0) { $Cmd = [string]$args[0] }
 if ($Cmd -in 'help', '-h', '--help', '') { Help; exit 0 }
 if ($Cmd -ne 'scan') { Fail "only 'scan' works in the PowerShell version; '$Cmd' is in freeze-check.sh (Git Bash, Linux, macOS)" }
-$Quick = $false; $Wait = $false; $Any = $false; $Out = ''; $Label = ''; $Retry = 2
+$Quick = $false; $Wait = $false; $Any = $false; $Out = ''; $Label = ''; $Retry = 2; $LinkOpt = ''
 $RouteCheck = $true; $Ask = $true; $UseProxy = $false
 for ($i = 1; $i -lt $args.Count; $i++) {
     $a = [string]$args[$i]
@@ -65,10 +72,14 @@ for ($i = 1; $i -lt $args.Count; $i++) {
     elseif ($a -eq '--no-route-check') { $RouteCheck = $false }
     elseif ($a -eq '--no-ask') { $Ask = $false }
     elseif ($a -eq '--use-proxy') { $UseProxy = $true }
+    elseif ($a -eq '--stream') { $Stream = $true }
+    elseif ($a -eq '--link') { $i++; if ($i -lt $args.Count) { $LinkOpt = [string]$args[$i] } }
     elseif ($a -eq '--out') { $i++; if ($i -lt $args.Count) { $Out = [string]$args[$i] } }
     elseif ($a -eq '--label') { $i++; if ($i -lt $args.Count) { $Label = [string]$args[$i] } }
     else { Fail "unknown option $a" }
 }
+if ($LinkOpt -and $LinkOpt -notin 'home', 'mobile', 'office') { Fail '--link needs home, mobile or office' }
+Emit 'start 2'
 
 # ---- curl: the one that ships with Windows ----
 $Curl = Join-Path $env:SystemRoot 'System32\curl.exe'
@@ -254,7 +265,7 @@ if ($C -ne 'RU' -and -not $Any) {
     $shown = $C; if (-not $shown) { $shown = 'unknown' }
     Write-Host "Your connection exits in '$shown', not in Russia."
     Write-Host 'Turn the VPN off and run again, or add --wait and turn it off after starting. To run anyway: --any-country'
-    exit 2
+    Quit 2 'refused-country'
 }
 $Net = Network
 $Route = 'off'; if ($RouteCheck) { $Route = RouteCheck }
@@ -463,6 +474,6 @@ Write-Host 'You can turn the VPN back on.'
 if ($MissPoints + $MissRetry -gt 0) {
     Write-Host ''
     Write-Host "INCOMPLETE: $MissPoints point(s) and $MissRetry re-check(s) gave no result. Repeat the run before sharing it."
-    exit 1
+    Quit 1 'incomplete'
 }
-exit 0
+Quit 0 'complete'

@@ -25,8 +25,7 @@ p() { if [ "$WINPATHS" = 1 ]; then cygpath -w "$1"; else printf '%s' "$1"; fi; }
 # A fresh bench for every run: /flaky remembers how often it was asked.
 bench() { mkdir -p "$W/$1"; eval "$(bash tests/scenario/start.sh "$W/$1")"; BENCHES="$BENCHES $BENCH_PID"; }
 envs() { echo "FREEZE_TARGETS=$(p "$1") FREEZE_IPINFO=$B/ipinfo FREEZE_TRACE=$B/trace FREEZE_IPECHO=$B/whoami-ru RETRY_PAUSE=0.2"; }
-stamp() { local l t; while IFS= read -r l; do printf -v t '%(%s)T' -1; printf '%s %s\n' "$t" "$l"; done; }
-fields() { awk -F'\t' 'NR > 2 { print $7 "\t" $1 "\t" $2 "\t" $8 "\t" $9 "\t" $18 }' "$1" | sort; }
+stamp() { local l t; while IFS= read -r l; do l=${l%$'\r'}; printf -v t '%(%s)T' -1; printf '%s %s\n' "$t" "$l"; done; }
 
 echo "== 1. no --stream: no service lines, the same file as main"
 bench b1
@@ -42,7 +41,7 @@ check "the header matches main except the date" bash -c '[ "$(head -1 "$1" | sed
 
 echo "== 2. a normal stream"
 bench b2
-env $(envs "$SCN") $FC scan --stream --no-ask --link home --out "$(p "$W/b2/s.tsv")" 2>/dev/null | tr -d '\r' | stamp > "$W/b2/s.out"
+env $(envs "$SCN") $FC scan --stream --no-ask --link home --out "$(p "$W/b2/s.tsv")" 2>/dev/null | stamp > "$W/b2/s.out"
 echo "exit=${PIPESTATUS[0]}" > "$W/b2/code"
 L=$(cut -d' ' -f2- "$W/b2/s.out")
 printf '%s\n' "$L" > "$W/b2/lines"
