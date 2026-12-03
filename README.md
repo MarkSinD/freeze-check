@@ -262,6 +262,8 @@ bash freeze-check.sh summary results/scan-20261201-1800.tsv
 | `--out FILE` | where to save the results |
 | `--tries N` | attempts per URL for `url` and `cdn` (default 3) |
 | `--label TEXT` | free-form note in the header |
+| `--link KIND` | connection type without the question: `home`, `mobile` or `office` |
+| `--stream` | also print a service line for every checked point (used by the app; see docs/app/stream-protocol.md) |
 
 ## Before a wave of measurements: check-targets
 
