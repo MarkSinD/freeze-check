@@ -55,22 +55,22 @@ const point = { url: "u", asn: "AS1" };
 
 test("assessed is the denominator, not measured", () => {
   const l = othersLines(obs({ measured: 5, assessed: 4, people: 5, G: 4, R: 0, P: 0, S: 0, N: 0, X: 1 }), point, "home");
-  assert.equal(l[0], "У других на домашнем интернете: получено у 4 из 4 оценённых замеров (5 человек)");
-  assert.match(l[1], /вне оценки: 1$/);
+  assert.equal(l[0], "Others on home internet: received in 4 of 4 counted scans (5 people)");
+  assert.match(l[1], /not counted: 1$/);
 });
 test("a hidden cell shows no numbers", () => {
   const l = othersLines(obs({ suppressed: true }), point, "home");
-  assert.equal(l[0], "У других: мало участников, числа не показаны");
+  assert.equal(l[0], "Others: too few participants, numbers are not shown");
 });
 test("one point per network says partly", () => {
   const l = othersLines(obs({ suppressed: true }), point, "home");
-  assert.match(l[1], /частично — 1/);
-  assert.match(l[1], /одна точка сети/);
-  assert.doesNotMatch(l[1], /смешано/);
+  assert.match(l[1], /partial — 1/);
+  assert.match(l[1], /one point of the network/);
+  assert.doesNotMatch(l[1], /mixed/);
 });
 test("no data for an office run", () => assert.deepEqual(othersLines(obs({ suppressed: true }), point, "office"), []));
 test("summary and old data", () => {
   const o = obs({ suppressed: true });
-  assert.deepEqual(othersSummaryText(o, "home", new Date("2026-12-10")), ["Наблюдения участников: 6 отчётов от 5 человек, с 2026-11-10 по 2026-12-01."]);
+  assert.deepEqual(othersSummaryText(o, "home", new Date("2026-12-10")), ["Participants' observations: 6 reports from 5 people, from 2026-11-10 to 2026-12-01."]);
   assert.equal(othersSummaryText(o, "home", new Date("2027-03-01")).length, 2);
 });
