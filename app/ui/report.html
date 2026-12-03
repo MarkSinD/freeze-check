@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>freeze-check — итог</title>
+<link rel="stylesheet" href="css/site.css">
+<script type="module" src="js/report.mjs"></script>
+</head>
+<body>
+<div id="top"></div>
+<main>
+  <h1 id="title"></h1>
+  <div class="actions">
+    <button type="button" id="open" class="secondary"></button>
+    <input type="file" id="file" accept=".tsv,.txt" hidden>
+  </div>
+  <p id="hint" class="note"></p>
+  <div id="error" class="warn" hidden></div>
+  <section id="result" hidden>
+    <div id="passport" class="passport"></div>
+    <div id="complete"></div>
+    <p id="one" class="status"></p>
+    <p id="counts"></p>
+    <div id="v1note"></div>
+    <div id="legend" class="legend"></div>
+    <div id="grid" class="grid"></div>
+    <aside id="panel" class="panel" hidden></aside>
+    <h2 id="tableTitle"></h2>
+    <div id="filters" class="filters"></div>
+    <input type="search" id="search">
+    <div class="table-wrap"><table class="points" id="points"></table></div>
+    <div id="warnings"></div>
+    <p id="where" class="note"></p>
+  </section>
+</main>
+</body>
+</html>

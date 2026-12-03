@@ -8,7 +8,7 @@ import os
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-EXPECTED_FILES = 30
+EXPECTED_FILES = 31
 
 
 def main():

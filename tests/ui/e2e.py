@@ -261,8 +261,195 @@ def sc_real(b):
         subprocess.run([BASH, "-c", f"kill {env.get('BENCH_PID', '0')} 2>/dev/null"])
 
 
+# ---------------- the report page (stage 5) ----------------
+
+def manifest():
+    lines = open(os.path.join(FX, "MANIFEST.tsv"), encoding="utf-8").read().splitlines()
+    cols = lines[0].split("\t")
+    return [dict(zip(cols, l.split("\t"))) for l in lines[1:] if l]
+
+
+ERR_TEXT = {"unsupported-version": "не поддерживается", "research-format": "исследовательский файл", "not-scan": "а не скан",
+            "not-freeze-check": "Это не файл результатов freeze-check", "no-columns": "нет строки с именами колонок",
+            "empty": "Файл пустой", "too-big": "Файл слишком большой"}
+
+
+def open_file(page, name):
+    page.set_input_files("#file", os.path.join(FX, name))
+
+
+def sc_report(b):
+    app = App("--test-replay", os.path.join(FX, "stream-full.txt"), "--test-delay", "0")
+    try:
+        page = b.new_page()
+        reqs = record(page, app.base)
+        page.goto(app.url)
+        start_run(page, mode="full")
+        wait_text(page, "Замер завершён.")
+        page.click("text=Посмотреть итог")
+        wait_text(page, "Строк в файле")
+        t = page.inner_text("main")
+        for s in ["2026-12-01T10:00:00Z", "полный", "домашний", "сервер в проверяемой сети видит российский адрес",
+                  "Строк в файле: 14. Точек: 14. Ожидалось: 14. Без результата: 0.", "Это результат одного подключения.",
+                  "получено 7 из 12 оценённых (из них при повторе 1); частично 1; данные перестали идти 2; соединение не установлено 2; вне оценки 2",
+                  "Файл сохранён в папке"]:
+            check(f"report: shows «{s[:40]}»", s in t)
+        check("report: 14 squares", page.locator("button.cell").count() == 14)
+        page.click("#filters button:has-text('данные перестали идти')")
+        check("report: the filter leaves 2 rows", page.locator("#points tbody tr").count() == 2)
+        page.click("#filters button:has-text('все')")
+        page.fill("#search", "hetzner")
+        check("report: search hetzner leaves 2 rows", page.locator("#points tbody tr").count() == 2)
+        check("report: no key in the address bar", "#k=" not in page.url, page.url)
+        check("report: requests go to this app only", not foreign(reqs, app.base))
+    finally:
+        app.close()
+
+
+def sc_files(b):
+    app = App("--test-replay", os.path.join(FX, "stream-full.txt"))
+    try:
+        page = b.new_page()
+        dialogs = []
+        page.on("dialog", lambda d: (dialogs.append(d.message), d.dismiss()))
+        page.goto(app.base + "report.html")
+        for e in manifest():
+            if e["format"] not in ("v1", "v2") and not e["result"].startswith("error:"):
+                continue
+            open_file(page, e["file"])
+            page.wait_for_timeout(150)
+            t = page.inner_text("main")
+            if e["result"].startswith("error:"):
+                code = e["result"][6:]
+                check(f"files: {e['file']} shows its error", ERR_TEXT[code] in t, t[:120])
+            else:
+                g = {k: int(e[k]) for k in "GRPSNX"}
+                line = f"получено {g['G'] + g['R']} из {g['G'] + g['R'] + g['P'] + g['S'] + g['N']} оценённых"
+                check(f"files: {e['file']} counts", line in t, t[:300])
+        open_file(page, "v2-missing.tsv"); page.wait_for_timeout(150)
+        check("files: missing points warn", "Замер неполный" in page.inner_text("main"))
+        open_file(page, "v2-dup-url.tsv"); page.wait_for_timeout(150)
+        check("files: a duplicate warns", "Замер неполный" in page.inner_text("main"))
+        open_file(page, "v1.tsv"); page.wait_for_timeout(150)
+        check("files: v1 note", "В формате v1" in page.inner_text("main"))
+        open_file(page, "html-injection.tsv"); page.wait_for_timeout(300)
+        check("files: no alert from a file", not dialogs, str(dialogs))
+        check("files: html shown as text", "<img src=x onerror=alert(1)>" in page.inner_text("main"))
+    finally:
+        app.close()
+
+
+def sc_headers(b):
+    app = App("--test-replay", os.path.join(FX, "stream-full.txt"))
+    try:
+        page = b.new_page()
+        for path in ["", "report.html", "method.html"]:
+            r = page.goto(app.base + path)
+            h = r.headers
+            ok = all(k in h for k in ["content-security-policy", "referrer-policy", "x-content-type-options", "cache-control"])
+            check(f"headers: {path or '/'}", ok and "frame-ancestors 'none'" in h["content-security-policy"], str(h))
+    finally:
+        app.close()
+
+
+def sc_private_file(b, ui=None, expect_leak=False):
+    app = App("--test-replay", os.path.join(FX, "stream-full.txt"), ui=ui)
+    try:
+        page = b.new_page()
+        page.goto(app.url.replace("/#", "/report.html#"))
+        page.wait_for_selector("#open")
+        reqs = record(page, app.base)
+        open_file(page, "secret-marks.tsv")
+        page.wait_for_timeout(500)
+        leak = [u for _, u, body in reqs if "SECRET-MARK" in (u + (body or ""))]
+        if expect_leak:
+            return bool(leak)
+        check("private file: no request after choosing a file", not reqs, str(reqs))
+        check("private file: no mark leaves the page", not leak, str(leak))
+        st = page.evaluate("async () => [localStorage.length, sessionStorage.length, (await indexedDB.databases()).length]")
+        check("private file: browser storage untouched", st == [0, 0, 0], str(st))
+    finally:
+        app.close()
+
+
+def sc_private(b):
+    sc_private_file(b)
+
+
+def sc_negative(b):
+    import shutil as sh
+    d = tempfile.mkdtemp(prefix="fc-badui-")
+    ui = os.path.join(d, "ui")
+    sh.copytree(os.path.join(ROOT, "app", "ui"), ui)
+    p = os.path.join(ui, "js", "report.mjs")
+    s = open(p, encoding="utf-8").read()
+    s = s.replace('    showText(text, T.fileName(file.name));', '    fetch("/api/state", { method: "POST", body: text });\n    showText(text, T.fileName(file.name));')
+    open(p, "w", encoding="utf-8", newline="\n").write(s)
+    caught = sc_private_file(b, ui=ui, expect_leak=True)
+    check("negative control: a page that sends the file is caught", caught)
+
+
+def sc_width(b):
+    app = App("--test-replay", os.path.join(FX, "stream-full.txt"), "--test-delay", "0")
+    try:
+        page = b.new_page()
+        page.set_viewport_size({"width": 360, "height": 740})
+        page.goto(app.url)
+        start_run(page, mode="full")
+        wait_text(page, "Замер завершён.")
+        for path in ["", "report.html", "method.html"]:
+            if path:
+                page.goto(app.base + path)
+            w = page.evaluate("document.documentElement.scrollWidth")
+            check(f"width 360: {path or '/'} fits", w <= 360, str(w))
+    finally:
+        app.close()
+
+
+def sc_keyboard(b):
+    app = App("--test-replay", os.path.join(FX, "stream-full.txt"), "--test-delay", "0")
+    try:
+        page = b.new_page()
+        page.goto(app.url)
+        start_run(page, mode="full")
+        wait_text(page, "Замер завершён.")
+        for _ in range(60):
+            page.keyboard.press("Tab")
+            if page.evaluate("document.activeElement && document.activeElement.classList.contains('cell')"):
+                break
+        on = page.evaluate("document.activeElement.classList.contains('cell')")
+        check("keyboard: Tab reaches a square", on)
+        style = page.evaluate("getComputedStyle(document.activeElement).outlineStyle")
+        check("keyboard: the focused square shows a ring", style != "none", style)
+        page.keyboard.press("Enter")
+        check("keyboard: Enter opens the details", page.is_visible("#panel"))
+    finally:
+        app.close()
+
+
+def sc_big(b):
+    app = App("--no-open")
+    try:
+        page = b.new_page()
+        page.goto(app.url)
+        page.wait_for_selector("text=Начать")
+        t = page.inner_text("#start")
+        check("big: the form shows 205 and 435", "205 точек" in t and "435 точек" in t, t[:200])
+        page.goto(app.base + "report.html")
+        page.wait_for_selector("#open")
+        t0 = time.time()
+        open_file(page, "v2-435.tsv")
+        page.wait_for_function("() => document.querySelectorAll('button.cell').length === 435")
+        dt = time.time() - t0
+        check("big: 435 squares in under a second", dt < 1.0, f"{dt:.2f} s")
+    finally:
+        app.close()
+
+
 SCENARIOS = {"full": sc_full, "incomplete": sc_incomplete, "crash": sc_crash, "stop": sc_stop, "second-tab": sc_second_tab,
-             "no-key": sc_nokey, "refused": sc_refused, "real": sc_real}
+             "no-key": sc_nokey, "refused": sc_refused, "real": sc_real,
+             "report": sc_report, "files": sc_files, "headers": sc_headers, "private": sc_private, "negative": sc_negative,
+             "width": sc_width, "keyboard": sc_keyboard, "big": sc_big}
 
 
 def main():

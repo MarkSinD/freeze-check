@@ -13,7 +13,7 @@ export function showPanel(box, table, point, row, outcome, opts = {}) {
   const dl = el("dl", {});
   const pairs = row
     ? details(table, row, { format: opts.format || "v2", outcome })
-    : [["Хостинг", point.brand], ["Сеть", `${point.owner} · ${point.asn}`], ["Страна", point.country], ["Что произошло", T.panelNoResult]];
+    : [[T.lHost, point.brand], [T.lNet, `${point.owner} · ${point.asn}`], [T.lCountry, point.country], [T.lWhat, T.panelNoResult]];
   for (const [k, v] of pairs) dl.append(el("dt", {}, k), el("dd", {}, v));
   box.append(dl);
   if (outcome && (outcome.code === "retry_ok" || (outcome.was && outcome.was.code === "retry_ok"))) box.append(el("p", { class: "note" }, T.panelFirstTry));

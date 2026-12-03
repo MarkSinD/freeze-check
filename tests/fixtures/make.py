@@ -162,6 +162,19 @@ sec.append(full_row(FULL[0], url="https://SECRET-MARK-3.invalid/100.mb") + ["SEC
 add("secret-marks.tsv", table(header(label="SECRET-MARK-1", net="AS64496 SECRET-MARK-5"), COLS_V2 + ["note"], sec),
     "v2", 21, result="warning", warnings="extra-column", counts=dict(G=6, R=2, P=1, S=4, N=4, X=4))
 
+# 435 rows: is the report fast enough for a full scan?
+f435 = []
+cycle = [FULL[0], FULL[7], FULL[9], FULL[13]]
+for i in range(1, 436):
+    src = cycle[(i - 1) % 4]
+    r = full_row(src, url=f"https://f{i:03d}.invalid/100.mb")
+    r[2] = NETS15[(i - 1) % 15] if i % 3 else f"AS{65000 + i % 40}"
+    f435.append(r)
+c435 = dict(G=0, R=0, P=0, S=0, N=0, X=0)
+for i in range(1, 436):
+    c435["GSSN"[(i - 1) % 4]] += 1
+add("v2-435.tsv", table(header(expected="435"), COLS_V2, f435), "v2", 435, counts=c435)
+
 big = [full_row(FULL[0], url=f"https://b{i:04d}.invalid/100.mb") for i in range(1, 6001)]
 add("too-big.tsv", table(header(expected="6000"), COLS_V2, big), "v2", "-", result="error:too-big")
 
