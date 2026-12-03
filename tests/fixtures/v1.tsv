@@ -1,0 +1,6 @@
+# freeze-check scan country=RU label=- date=2026-11-10T15:49:43Z
+verdict	bytes	asn	owner	brand	country	url
+PASS	262144	AS64500	Test Net A	Brand 01	Testland	https://p01.invalid/100.mb
+SLOW	100000	AS64501	Test Net B	Brand 04	Testland	https://p04.invalid/100.mb
+FROZEN	16099	AS24940	Hetzner Online GmbH	Brand 08	Testland	https://p08.invalid/100.mb
+NONE	0	AS16276	OVH SAS	Brand 10	Testland	https://p10.invalid/100.mb

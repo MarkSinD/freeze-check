@@ -1,0 +1,86 @@
+file	url	first_code	final_code
+v2-full.tsv	https://p01.invalid/100.mb		got_full
+v2-full.tsv	https://p02.invalid/100.mb		got_full
+v2-full.tsv	https://p03.invalid/100.mb		got_short
+v2-full.tsv	https://p04.invalid/100.mb		partial
+v2-full.tsv	https://p05.invalid/100.mb		http
+v2-full.tsv	https://p06.invalid/100.mb		http
+v2-full.tsv	https://p07.invalid/100.mb		empty
+v2-full.tsv	https://p08.invalid/100.mb		stopped
+v2-full.tsv	https://p09.invalid/100.mb		no_body
+v2-full.tsv	https://p10.invalid/100.mb		no_reply_tls
+v2-full.tsv	http://p11.invalid/100.mb		no_reply
+v2-full.tsv	https://p12.invalid/100.mb		no_tls
+v2-full.tsv	https://p13.invalid/100.mb		no_tcp_or_tls
+v2-full.tsv	https://p14.invalid/100.mb		no_tcp
+v2-full.tsv	https://p15.invalid/100.mb		no_dns
+v2-full.tsv	https://p16.invalid/100.mb		retry_ok
+v2-full.tsv	https://p17.invalid/100.mb		retry_ok
+v2-full.tsv	https://p18.invalid/100.mb		got_full
+v2-full.tsv	https://p19.invalid/100.mb		got_full
+v2-full.tsv	https://p20.invalid/100.mb		unknown
+v2-mobile.tsv	https://m01.invalid/100.mb		got_full
+v2-mobile.tsv	https://m02.invalid/100.mb		got_full
+v2-mobile.tsv	https://m03.invalid/100.mb		no_reply_tls
+v2-mobile.tsv	https://m04.invalid/100.mb		no_reply_tls
+v2-mobile.tsv	https://m05.invalid/100.mb		no_reply_tls
+v2-mobile.tsv	https://m06.invalid/100.mb		no_reply_tls
+v2-mobile.tsv	https://m07.invalid/100.mb		no_reply_tls
+v2-mobile.tsv	https://m08.invalid/100.mb		no_reply_tls
+v2-mobile.tsv	https://m09.invalid/100.mb		no_reply_tls
+v2-mobile.tsv	https://m10.invalid/100.mb		no_reply_tls
+v2-mobile.tsv	https://m11.invalid/100.mb		no_reply_tls
+v2-mobile.tsv	https://m12.invalid/100.mb		no_reply_tls
+v2-mobile.tsv	https://m13.invalid/100.mb		no_reply_tls
+v2-mobile.tsv	https://m14.invalid/100.mb		no_reply_tls
+v2-mobile.tsv	https://m15.invalid/100.mb		no_reply_tls
+v2-mobile.tsv	https://m16.invalid/100.mb		no_reply_tls
+v2-mobile.tsv	https://m17.invalid/100.mb		no_reply_tls
+v2-mobile.tsv	https://m18.invalid/100.mb		no_reply_tls
+v2-mobile.tsv	https://m19.invalid/100.mb		no_reply_tls
+v2-mobile.tsv	https://m20.invalid/100.mb		no_reply_tls
+v2-mobile.tsv	https://m21.invalid/100.mb		no_reply_tls
+v2-mobile.tsv	https://m22.invalid/100.mb		no_reply_tls
+v2-mobile.tsv	https://m23.invalid/100.mb		no_reply_tls
+v2-mobile.tsv	https://m24.invalid/100.mb		no_reply_tls
+v2-mobile.tsv	https://m25.invalid/100.mb		no_reply_tls
+v2-mobile.tsv	https://m26.invalid/100.mb		no_reply_tls
+v2-mobile.tsv	https://m27.invalid/100.mb		no_reply_tls
+v2-mobile.tsv	https://m28.invalid/100.mb		no_reply_tls
+v2-mobile.tsv	https://m29.invalid/100.mb		no_reply_tls
+v2-mobile.tsv	https://m30.invalid/100.mb		no_reply_tls
+v2-mobile.tsv	https://m31.invalid/100.mb		no_reply_tls
+v2-mobile.tsv	https://m32.invalid/100.mb		no_reply_tls
+v2-mobile.tsv	https://m33.invalid/100.mb		no_reply_tls
+v2-mobile.tsv	https://m34.invalid/100.mb		no_reply_tls
+v2-mobile.tsv	https://m35.invalid/100.mb		no_reply_tls
+v2-mobile.tsv	https://m36.invalid/100.mb		no_reply_tls
+v2-mobile.tsv	https://m37.invalid/100.mb		no_reply_tls
+v2-mobile.tsv	https://m38.invalid/100.mb		no_reply_tls
+v2-mobile.tsv	https://m39.invalid/100.mb		no_reply_tls
+v2-mobile.tsv	https://m40.invalid/100.mb		no_reply_tls
+v2-mobile.tsv	https://m41.invalid/100.mb		no_reply_tls
+v2-mobile.tsv	https://m42.invalid/100.mb		no_reply_tls
+v2-mobile.tsv	https://m43.invalid/100.mb		no_reply_tls
+v2-mobile.tsv	https://m44.invalid/100.mb		no_reply_tls
+v2-mobile.tsv	https://m45.invalid/100.mb		no_reply_tls
+v2-mobile.tsv	https://m46.invalid/100.mb		no_reply_tls
+v2-mobile.tsv	https://m47.invalid/100.mb		no_reply_tls
+v2-mobile.tsv	https://m48.invalid/100.mb		no_reply_tls
+v2-mobile.tsv	http://m49.invalid/100.mb		no_reply
+v2-mobile.tsv	https://m50.invalid/100.mb		no_tcp_or_tls
+v2-mobile.tsv	https://m51.invalid/100.mb		no_tcp_or_tls
+stream-full.tsv	https://s01.invalid/100.mb	got_full	got_full
+stream-full.tsv	https://s02.invalid/100.mb	got_full	got_full
+stream-full.tsv	https://s03.invalid/100.mb	stopped	stopped
+stream-full.tsv	https://s04.invalid/100.mb	no_tcp_or_tls	no_tcp_or_tls
+stream-full.tsv	http://s05.invalid/100.mb	no_reply	no_reply
+stream-full.tsv	https://s06.invalid/100.mb	got_full	got_full
+stream-full.tsv	https://s07.invalid/100.mb	got_short	got_short
+stream-full.tsv	https://s08.invalid/100.mb	no_reply_tls	retry_ok
+stream-full.tsv	https://s09.invalid/100.mb	http	http
+stream-full.tsv	http://s10.invalid/100.mb	no_tcp	no_tcp
+stream-full.tsv	https://s11.invalid/100.mb	got_full	got_full
+stream-full.tsv	https://s12.invalid/100.mb	partial	partial
+stream-full.tsv	https://s13.invalid/100.mb	empty	empty
+stream-full.tsv	https://s14.invalid/100.mb	got_full	got_full

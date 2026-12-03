@@ -1,0 +1,28 @@
+@fc start 2
+Country: RU. Network: AS64496 Test Net PJSC. Bypass check: direct.
+@fc info country=RU route=direct
+@fc plan mode=full total=14 retry=2
+Checking 14 points, 16 at a time, up to 40s each...
+@fc row PASS	262144	AS16276	OVH SAS	Scenario	Local	https://s02.invalid/100.mb	ok	206	0	20	60	140	220	900	4	0
+@fc row FROZEN	16099	AS16276	OVH SAS	Scenario	Local	https://s03.invalid/100.mb	body	206	28	20	60	140	220	13000	4	0
+@fc row NONE	0	AS24940	Hetzner Online GmbH	Scenario	Local	https://s04.invalid/100.mb	tcp_or_tls	000	28	20	0	0	0	8000	-	0
+@fc row NONE	0	AS24940	Hetzner Online GmbH	Scenario	Local	http://s05.invalid/100.mb	noreply	000	28	20	60	0	0	12000	4	0
+@fc row PASS	262144	AS64500	Test Net A	Scenario	Local	https://s06.invalid/100.mb	ok	206	0	20	60	140	220	900	4	0
+  checked: some
+@fc row PASS	10240	AS64500	Test Net A	Scenario	Local	https://s07.invalid/100.mb	ok	200	0	20	60	140	220	300	4	0
+@fc row NONE	0	AS64500	Test Net A	Scenario	Local	https://s08.invalid/100.mb	noreply	000	28	20	60	410	0	12000	4	0
+@fc row PASS	162	AS64501	Test Net B	Scenario	Local	https://s09.invalid/100.mb	http	301	0	20	60	140	220	230	4	0
+@fc row NONE	0	AS64501	Test Net B	Scenario	Local	http://s10.invalid/100.mb	tcp	000	7	20	0	0	0	2100	-	0
+@fc row PASS	262144	AS64501	Test Net B	Scenario	Local	https://s11.invalid/100.mb	ok	206	0	20	60	140	220	900	4	0
+  checked: some
+@fc row SLOW	102400	AS64502	Test Net C	Scenario	Local	https://s12.invalid/100.mb	ok	206	28	20	60	140	220	12000	4	0
+@fc row NONE	0	AS64502	Test Net C	Scenario	Local	https://s13.invalid/100.mb	empty	200	0	20	60	140	220	230	4	0
+@fc row PASS	262144	AS64502	Test Net C	Scenario	Local	https://s14.invalid/100.mb	ok	206	0	20	60	140	220	900	4	0
+#sleep 300
+@fc row PASS	262144	AS16276	OVH SAS	Scenario	Local	https://s01.invalid/100.mb	ok	206	0	20	60	140	4200	4900	4	0
+Re-checking 7 point(s) that did not download: 2 more time(s), 4 at a time...
+@fc retry-start 7
+@fc retry FROZEN	16099	AS16276	OVH SAS	Scenario	Local	https://s03.invalid/100.mb	body	206	28	20	60	140	220	13000	4	0
+@fc retry FROZEN	16099	AS16276	OVH SAS	Scenario	Local	https://s03.invalid/100.mb	body	206	28	20	60	140	220	13000	4	0
+@fc retry NONE	0	AS24940	Hetzner Online GmbH	Scenario	Local	https://s04.invalid/100.mb	tcp_or_tls	000	28	20	0	0	0	8000	-	0
+#exit 71

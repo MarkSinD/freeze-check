@@ -1,0 +1,4 @@
+# freeze-check cdn country=RU label=- date=2026-12-01T10:00:00Z v=2 mode=full net=AS64496 Test Net PJSC link=home route=direct proxy_env=no tls=openssl os=linux jobs=16 retry=2 expected=20 missing=0 missing_retries=0 curl=8.5.0
+url	ok	fail	note
+https://c1.invalid/	3	0	-
+https://c2.invalid/	0	3	-

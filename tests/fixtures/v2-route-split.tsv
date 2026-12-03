@@ -1,0 +1,22 @@
+# freeze-check scan country=RU label=- date=2026-12-01T10:00:00Z v=2 mode=full net=AS64496 Test Net PJSC link=home route=split proxy_env=no tls=openssl os=linux jobs=16 retry=2 expected=20 missing=0 missing_retries=0 curl=8.5.0
+verdict	bytes	asn	owner	brand	country	url	stage	http	rc	t_dns	t_tcp	t_tls	t_first	t_total	ipv	redirects	tries
+PASS	262144	AS64500	Test Net A	Brand 01	Testland	https://p01.invalid/100.mb	ok	206	0	20	60	140	220	900	4	0	0/1
+PASS	262144	AS64500	Test Net A	Brand 02	Testland	https://p02.invalid/100.mb	ok	200	0	20	60	140	220	900	4	0	0/1
+PASS	10240	AS64500	Test Net A	Brand 03	Testland	https://p03.invalid/100.mb	ok	200	0	20	60	140	220	900	4	0	0/1
+SLOW	100000	AS64501	Test Net B	Brand 04	Testland	https://p04.invalid/100.mb	ok	200	28	20	60	140	220	900	4	0	0/1
+PASS	162	AS64501	Test Net B	Brand 05	Testland	https://p05.invalid/100.mb	http	301	0	20	60	140	220	900	4	0	3/3
+PASS	40	AS64501	Test Net B	Brand 06	Testland	https://p06.invalid/100.mb	http	403	0	20	60	140	220	900	4	0	3/3
+NONE	0	AS64502	Test Net C	Brand 07	Testland	https://p07.invalid/100.mb	empty	200	0	20	60	140	220	900	4	0	3/3
+FROZEN	16099	AS24940	Hetzner Online GmbH	Brand 08	Testland	https://p08.invalid/100.mb	body	206	28	20	60	140	220	900	4	0	3/3
+NONE	0	AS24940	Hetzner Online GmbH	Brand 09	Testland	https://p09.invalid/100.mb	body	206	28	20	60	140	220	900	4	0	3/3
+NONE	0	AS16276	OVH SAS	Brand 10	Testland	https://p10.invalid/100.mb	noreply	000	28	20	60	410	0	12000	4	0	3/3
+NONE	0	AS16276	OVH SAS	Brand 11	Testland	http://p11.invalid/100.mb	noreply	000	28	20	60	0	0	12000	4	0	3/3
+NONE	0	AS16276	OVH SAS	Brand 12	Testland	https://p12.invalid/100.mb	tls	000	35	20	60	0	0	400	4	0	3/3
+NONE	0	AS14061	DigitalOcean, LLC	Brand 13	Testland	https://p13.invalid/100.mb	tcp_or_tls	000	28	20	0	0	0	8000	4	0	3/3
+NONE	0	AS14061	DigitalOcean, LLC	Brand 14	Testland	https://p14.invalid/100.mb	tcp	000	7	20	0	0	0	2100	4	0	3/3
+NONE	0	AS14061	DigitalOcean, LLC	Brand 15	Testland	https://p15.invalid/100.mb	dns	000	6	0	0	0	0	30	4	0	3/3
+FLAKY	0	AS64503	Test Net D	Brand 16	Testland	https://p16.invalid/100.mb	noreply	000	28	20	60	410	0	12000	4	0	1/3
+FLAKY	16099	AS64503	Test Net D	Brand 17	Testland	https://p17.invalid/100.mb	body	206	28	20	60	140	220	900	4	0	2/3
+PASS	262144	AS64503	Test Net D	Brand 18	Testland	https://p18.invalid/100.mb	ok	206	0	0	120	200	280	900	4	0	0/1
+PASS	262144	AS64504	Test Net E	Brand 19	Testland	https://p19.invalid/100.mb	ok	206	0	20	300	250	400	900	4	0	0/1
+NONE	0	AS64504	Test Net E	Brand 20	Testland	https://p20.invalid/100.mb	weird	000	99	20	60	140	220	900	4	0	3/3

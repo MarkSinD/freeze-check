@@ -1,0 +1,16 @@
+# freeze-check replay targets
+asn	owner	brand	country	url	home_ru	mobile_ru
+AS16276	OVH SAS	Scenario	Local	https://s01.invalid/100.mb	-	-
+AS16276	OVH SAS	Scenario	Local	https://s02.invalid/100.mb	-	-
+AS16276	OVH SAS	Scenario	Local	https://s03.invalid/100.mb	-	-
+AS24940	Hetzner Online GmbH	Scenario	Local	https://s04.invalid/100.mb	-	-
+AS24940	Hetzner Online GmbH	Scenario	Local	http://s05.invalid/100.mb	-	-
+AS64500	Test Net A	Scenario	Local	https://s06.invalid/100.mb	-	-
+AS64500	Test Net A	Scenario	Local	https://s07.invalid/100.mb	-	-
+AS64500	Test Net A	Scenario	Local	https://s08.invalid/100.mb	-	-
+AS64501	Test Net B	Scenario	Local	https://s09.invalid/100.mb	-	-
+AS64501	Test Net B	Scenario	Local	http://s10.invalid/100.mb	-	-
+AS64501	Test Net B	Scenario	Local	https://s11.invalid/100.mb	-	-
+AS64502	Test Net C	Scenario	Local	https://s12.invalid/100.mb	-	-
+AS64502	Test Net C	Scenario	Local	https://s13.invalid/100.mb	-	-
+AS64502	Test Net C	Scenario	Local	https://s14.invalid/100.mb	-	-

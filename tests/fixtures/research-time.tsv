@@ -1,0 +1,5 @@
+# Russia, wired home ISP; start 2026-11-05T22:04:02Z
+verdict	bytes	asn	owner	brand	country	url	time
+PASS	262144	AS64500	Test Net A	Brand 01	Testland	https://r01.invalid/100.mb	0.9
+FROZEN	16099	AS24940	Hetzner Online GmbH	Brand 02	Testland	https://r02.invalid/100.mb	25.0
+ZERO	0	AS16276	OVH SAS	Brand 03	Testland	https://r03.invalid/100.mb	25.0
