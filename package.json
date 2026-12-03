@@ -1,0 +1,14 @@
+{
+  "name": "freeze-check",
+  "version": "1.0.0",
+  "description": "See which hosting networks your connection can actually download from",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "start": "node app/main.mjs",
+    "test": "node --test \"tests/**/*.test.mjs\""
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}
