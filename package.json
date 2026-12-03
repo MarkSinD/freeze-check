@@ -4,11 +4,28 @@
   "description": "See which hosting networks your connection can actually download from",
   "license": "MIT",
   "type": "module",
+  "bin": {
+    "freeze-check": "app/main.mjs"
+  },
+  "files": [
+    "app/",
+    "control/",
+    "freeze-check.sh",
+    "freeze-check.ps1",
+    "targets.tsv",
+    "README.md",
+    "README.ru.md",
+    "LICENSE"
+  ],
   "scripts": {
     "start": "node app/main.mjs",
     "test": "node --test \"tests/**/*.test.mjs\""
   },
   "engines": {
     "node": ">=22"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/MarkSinD/freeze-check.git"
   }
 }

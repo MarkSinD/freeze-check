@@ -12,6 +12,24 @@ internet), then nothing arrives and no reset is sent. Websites "load forever, th
 This tool shows in a few minutes which networks freeze **from your connection**, and tests your
 own server.
 
+## Live grid in the browser
+
+Needs Node.js 22 or newer.
+
+```
+git clone https://github.com/MarkSinD/freeze-check
+cd freeze-check
+npm start
+```
+
+In PowerShell use `npm.cmd start` instead of `npm start`. If GitHub does not open over git,
+download the release archive, unpack it and run `npm start` in the folder.
+
+A page opens on your computer. Pick the connection type and press "Начать": every point is a
+square that gets its colour as soon as it is checked. The result is saved to a file in the
+`freeze-check/results` folder in your home folder and is not sent anywhere. The measurement is the
+same script described below; the app only starts it and shows the result.
+
 - About 430 points in about 200 networks: public test files of hosting providers, verified from
   the EU.
 - Needs only `bash` and `curl` 7.63 or newer: Linux, macOS, Git Bash on Windows. With an older curl
