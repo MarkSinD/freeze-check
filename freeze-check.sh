@@ -400,6 +400,18 @@ ROWOK='function rowok() { return NF == 17 && $1 ~ /^(PASS|SLOW|FROZEN|NONE)$/ &&
   $8 ~ /^(dns|tcp|tcp_or_tls|tls|noreply|http|empty|body|ok)$/ && $9 ~ /^[0-9][0-9][0-9]$/ }
 '
 
+# Copies probe lines into file $2. With --stream also prints each whole line as "@fc <kind> <line>":
+# one writer, one flushed line at a time, so parallel probes cannot mix their output.
+fc_tee() {
+  if [ "$FC_STREAM" = 1 ]; then
+    LC_ALL=C awk -F'\t' -v kind="$1" -v f="$2" "$ROWOK"'
+      BEGIN { printf "" > f }
+      { print > f }
+      rowok() { printf "@fc %s %s\n", kind, $0; fflush() }
+      END { close(f) }'
+  else cat > "$2"; fi
+}
+
 # Re-check every point of a probe file that did not download, RETRY more times, RETRY_JOBS at a time.
 # Appends the tries column: failed attempts / attempts that gave a whole result. A point becomes
 # FLAKY only if one of its re-checks really downloaded; its other columns stay those of the first
@@ -416,13 +428,19 @@ retry_failed() {
   if [ "$RETRY" -gt 0 ] && [ "$n" -ge 20 ] && [ "$n" -eq "$(grep -c . "$f")" ]; then
     echo "WARNING: nothing downloaded at all ($n points). Check that the connection works. Re-checks are skipped." >&2
     RETRY_H=skipped
+    fc_emit "warn nothing-downloaded"; fc_emit "retry-skip skipped"
   elif [ "$RETRY" -gt 0 ] && [ "$n" -gt 0 ]; then
     echo "Re-checking $n point(s) that did not download: $RETRY more time(s), $RETRY_JOBS at a time..."
+    fc_emit "retry-start $n"
     for i in $(seq 1 "$RETRY"); do
       printf '%s\n' "$fail" | grep . | tr '\n' '\0' |
-        xargs -0 -P "$RETRY_JOBS" -n 1 "${BASH:-bash}" -c 'sleep "$RETRY_PAUSE"; probe "$1"' _ >> "$r"
+        xargs -0 -P "$RETRY_JOBS" -n 1 "${BASH:-bash}" -c 'sleep "$RETRY_PAUSE"; probe "$1"' _ | fc_tee retry "$r.$i"
+      cat "$r.$i" >> "$r"; rm -f "$r.$i"
     done
     extra=$RETRY
+  fi
+  if [ "$extra" = 0 ] && [ "${RETRY_H:-}" != skipped ]; then
+    if [ "$RETRY" -gt 0 ]; then fc_emit "retry-start 0"; else fc_emit "retry-skip off"; fi
   fi
   FC_RF=$r FC_MISS="$f.miss" awk -F'\t' -v OFS='\t' -v extra="$extra" -v strict="$strict" "$ROWOK"'
     function good() { return $8 == "ok" && (!strict || $1 == "PASS") }
@@ -443,6 +461,7 @@ retry_failed() {
   n=$(cat "$f.miss" 2>/dev/null); rm -f "$r" "$f.miss"
   if [ "${n:-0}" -gt 0 ]; then
     MISS_RETRY=$((MISS_RETRY + n))
+    fc_emit "warn missing-retries"
     echo "WARNING: $n re-check(s) gave no result; those points are counted as not re-checked." >&2
   fi
 }
@@ -454,12 +473,13 @@ probe_list() {
   local list=$1 out=$2 n got
   n=$(printf '%s\n' "$list" | grep -c .)
   EXPECTED=$n
-  printf '%s\n' "$list" | grep . | tr '\n' '\0' | xargs -0 -P "$JOBS" -n 1 "${BASH:-bash}" -c 'probe "$1"' _ > "$out.all"
+  printf '%s\n' "$list" | grep . | tr '\n' '\0' | xargs -0 -P "$JOBS" -n 1 "${BASH:-bash}" -c 'probe "$1"' _ | fc_tee row "$out.all"
   awk -F'\t' "$ROWOK"' rowok() && !seen[$7]++' "$out.all" > "$out"
   rm -f "$out.all"
   got=$(wc -l < "$out" | tr -d ' ')
   if [ "$got" -lt "$n" ]; then
     MISS_POINTS=$((n - got))
+    fc_emit "warn missing-points"
     echo "WARNING: $MISS_POINTS of $n point(s) gave no result." >&2
   fi
 }
