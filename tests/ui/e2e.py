@@ -10,6 +10,7 @@ and checks the page. Every request of the page is recorded: it must go to this a
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -20,6 +21,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 FX = os.path.join(ROOT, "tests", "fixtures")
 from playwright.sync_api import sync_playwright  # noqa: E402
 
+# "bash" by name would start WSL on Windows (CreateProcess looks in System32 first): take it from PATH
+BASH = shutil.which("bash") or "bash"
 ADDR = re.compile(r"Откройте: (http://127\.0\.0\.1:(\d+)/)#k=([0-9a-f]{64})")
 FAILED = []
 
@@ -238,7 +241,7 @@ def sc_refused(b):
 
 def sc_real(b):
     w = tempfile.mkdtemp(prefix="fc-real-")
-    out = subprocess.run(["bash", os.path.join(ROOT, "tests", "scenario", "start.sh"), w.replace("\\", "/")], capture_output=True, text=True).stdout
+    out = subprocess.run([BASH, os.path.join(ROOT, "tests", "scenario", "start.sh"), w.replace("\\", "/")], capture_output=True, text=True).stdout
     env = dict(l.split("=", 1) for l in out.strip().splitlines())
     info = os.path.join(w, "bench.json")
     app = App("--test-bench", info)
@@ -255,7 +258,7 @@ def sc_real(b):
         check("real: requests go to this app only", not foreign(reqs, app.base), str(foreign(reqs, app.base)))
     finally:
         app.close()
-        subprocess.run(["bash", "-c", f"kill {env.get('BENCH_PID', '0')} 2>/dev/null"])
+        subprocess.run([BASH, "-c", f"kill {env.get('BENCH_PID', '0')} 2>/dev/null"])
 
 
 SCENARIOS = {"full": sc_full, "incomplete": sc_incomplete, "crash": sc_crash, "stop": sc_stop, "second-tab": sc_second_tab,
