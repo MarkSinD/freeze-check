@@ -3,7 +3,7 @@
     {"n": 1, "path": "/slow-first", "first": "got_full", "final": "got_full"},
     {"n": 2, "path": "/ok?p2", "first": "got_full", "final": "got_full"},
     {"n": 3, "path": "/body", "first": "stopped", "final": "stopped"},
-    {"n": 4, "path": ":silent", "first": "no_tcp_or_tls", "final": "no_tcp_or_tls"},
+    {"n": 4, "path": ":silent", "first": "no_tcp_or_tls", "final": "no_tcp_or_tls", "alt": ["no_tls"]},
     {"n": 5, "path": "/noreply", "first": "no_reply", "final": "no_reply"},
     {"n": 6, "path": "/range", "first": "got_full", "final": "got_full"},
     {"n": 7, "path": "/small", "first": "got_short", "final": "got_short"},

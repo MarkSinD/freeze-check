@@ -1,6 +1,7 @@
 // Compares a result file of the 14-point scenario with tests/scenario/expected.json.
 //   node tests/scenario/codes.mjs RESULT.tsv bench.json [--first STREAM.txt]
-// Prints "scenario ok: 14" or the differences (exit code 1).
+// Prints "scenario ok: 14" or the differences (exit code 1). "alt" in expected.json lists codes that
+// are also right: curl builds differ in how they report a TLS handshake that never answers.
 import { readFileSync } from "node:fs";
 import { parse, groupCounts } from "../../app/ui/js/parse.mjs";
 import { classify, rowObject } from "../../app/ui/js/outcomes.mjs";
@@ -26,7 +27,7 @@ else {
     const r = byPath.get(e.path);
     if (!r) { errors.push(`point ${e.n} ${e.path}: no row`); continue; }
     const code = classify(table, r, { format: "v2" }).code;
-    if (code !== e.final) errors.push(`point ${e.n} ${e.path}: ${code}, expected ${e.final}`);
+    if (code !== e.final && !(e.alt || []).includes(code)) errors.push(`point ${e.n} ${e.path}: ${code}, expected ${e.final}`);
   }
   const c = groupCounts(table, p);
   for (const k of Object.keys(exp.groups)) if (c[k] !== exp.groups[k]) errors.push(`group ${k}: ${c[k]}, expected ${exp.groups[k]}`);
@@ -37,7 +38,7 @@ else {
       const r = rowObject(l.slice(8).replace(/\r$/, "").split("\t"));
       const e = exp.points.find((x) => x.path === pathOf(r.url));
       const code = classify(table, r, { format: "v2", firstPass: true }).code;
-      if (e && code !== e.first) errors.push(`first pass ${e.n} ${e.path}: ${code}, expected ${e.first}`);
+      if (e && code !== e.first && !(e.alt || []).includes(code)) errors.push(`first pass ${e.n} ${e.path}: ${code}, expected ${e.first}`);
     }
   }
 }

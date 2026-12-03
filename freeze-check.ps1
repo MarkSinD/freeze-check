@@ -212,22 +212,39 @@ $Worker = {
 }
 
 # Run the worker over a list of targets, $n at a time. Returns a hashtable url -> list of result strings.
-function RunProbes($list, [int]$n, [double]$pause, [string]$what) {
+# One service line for the app: 17 fields, the same as a result row without tries.
+function EmitRow([string]$kind, $t, [string]$r) {
+    $f = $r.Split("`t")
+    $cells = @($f[0], $f[1], $t.asn, $t.owner, $t.brand, $t.country, $t.url, $f[2], $f[3]) + $f[4..11]
+    Emit ($kind + ' ' + ($cells -join "`t"))
+}
+# Runs the probes of a list, $n at a time. Results are taken as soon as a probe is done (not in the
+# order they were started), so the app sees every point right away.
+function RunProbes($list, [int]$n, [double]$pause, [string]$what, [string]$kind) {
     $pool = [RunspaceFactory]::CreateRunspacePool(1, [Math]::Max(1, $n)); $pool.Open()
-    $jobs = foreach ($tg in $list) {
+    $jobs = New-Object Collections.Generic.List[object]
+    foreach ($tg in $list) {
         $ps = [PowerShell]::Create().AddScript($Worker).AddArgument($Curl).AddArgument([string[]]$Base).AddArgument($tg.url).AddArgument($Limit).AddArgument($SlowMin).AddArgument($MaxT).AddArgument($pause)
         $ps.RunspacePool = $pool
-        @{ ps = $ps; h = $ps.BeginInvoke(); url = $tg.url }
+        $jobs.Add(@{ ps = $ps; h = $ps.BeginInvoke(); t = $tg; done = $false })
     }
-    $res = @{}; $done = 0
-    foreach ($j in $jobs) {
-        $r = ''
-        try { $x = $j.ps.EndInvoke($j.h); if ($x.Count -gt 0) { $r = [string]$x[0] } } catch { $r = '' }
-        $j.ps.Dispose()
-        if (-not $res.ContainsKey($j.url)) { $res[$j.url] = New-Object Collections.Generic.List[string] }
-        $res[$j.url].Add($r)
-        $done++
-        if ($done % 50 -eq 0) { Write-Host "  $what`: $done of $(@($list).Count)" }
+    $res = @{}; $done = 0; $left = $jobs.Count
+    while ($left -gt 0) {
+        $any = $false
+        foreach ($j in $jobs) {
+            if ($j.done -or -not $j.h.IsCompleted) { continue }
+            $any = $true; $j.done = $true; $left--
+            $r = ''
+            try { $x = $j.ps.EndInvoke($j.h); if ($x.Count -gt 0) { $r = [string]$x[0] } } catch { $r = '' }
+            $j.ps.Dispose()
+            $u = $j.t.url
+            if (-not $res.ContainsKey($u)) { $res[$u] = New-Object Collections.Generic.List[string] }
+            $res[$u].Add($r)
+            if ($kind -and (RowOk $r)) { EmitRow $kind $j.t $r }
+            $done++
+            if ($done % 50 -eq 0) { Write-Host "  $what`: $done of $(@($list).Count)" }
+        }
+        if (-not $any) { Start-Sleep -Milliseconds 50 }
     }
     $pool.Close()
     return $res
@@ -305,7 +322,7 @@ Emit "plan mode=$Mode total=$Expected retry=$RetryH"
 Write-Host "Checking $Expected points, $Jobs at a time, up to ${MaxT}s each..."
 
 # ---- main pass, then re-checks of everything that did not download ----
-$first = RunProbes $list $Jobs 0 'checked'
+$first = RunProbes $list $Jobs 0 'checked' 'row'
 $rows = New-Object Collections.Generic.List[object]
 $MissPoints = 0
 foreach ($tg in $list) {
@@ -328,7 +345,7 @@ elseif ($Retry -gt 0 -and $failed.Count -gt 0) {
     Emit "retry-start $($failed.Count)"
     $bad = @{}; $okc = @{}; $seen = @{}
     for ($round = 1; $round -le $Retry; $round++) {
-        $again = RunProbes @($failed | ForEach-Object { $_.t }) $RetryJobs $RetryPause "re-check $round"
+        $again = RunProbes @($failed | ForEach-Object { $_.t }) $RetryJobs $RetryPause "re-check $round" 'retry'
         foreach ($x in $failed) {
             $u = $x.t.url; $r = ''
             if ($again.ContainsKey($u)) { $r = $again[$u][0] }
