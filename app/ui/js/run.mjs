@@ -19,6 +19,7 @@ const shownWarns = new Set();
 let pending = [];
 let flushTimer = null;
 let startedAt = 0, clockTimer = null, onlyBad = false;
+let ended = null; // the outcome event, shown once "closed" says the final rows are in
 const today = () => new Date().toISOString().slice(0, 10);
 
 function controlMap(list) {
@@ -97,7 +98,9 @@ function onEvent(ev) {
     case "warn": schedule(() => warn(ev.code)); break;
     case "info": break;
     case "final": schedule(() => { setPoint(ev.id, ev.fields, false); grid.setRetrying(ev.id, false); }); break;
-    case "outcome": schedule(() => showOutcome(ev)); break;
+    // the final rows of the file come after "outcome"; the card counts them, so it waits for "closed"
+    case "outcome": ended = ev; break;
+    case "closed": if (ended) { const e = ended; ended = null; schedule(() => showOutcome(e)); } break;
     default: break;
   }
 }
@@ -191,7 +194,7 @@ async function begin(anyCountry = false) {
   const before = await api.state();
   const r = await api.run({ mode, link, anyCountry });
   if (r.status !== 201) return;
-  pointRows.clear(); retried.clear(); shownWarns.clear(); total = 0; retryTotal = 0;
+  pointRows.clear(); retried.clear(); shownWarns.clear(); total = 0; retryTotal = 0; ended = null;
   clear($("warns")); $("outcome").hidden = true; $("stop").hidden = false; $("stop").disabled = false;
   showRun(mode);
   follow(before.seq);
