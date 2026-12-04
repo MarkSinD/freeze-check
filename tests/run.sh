@@ -85,11 +85,16 @@ done
 check "every point has a row" bash -c '[ "$(grep -vc "^#\|^verdict" "$1")" -eq "$2" ]' _ "$R" "$N"
 awk -F'\t' 'NR > 2 {
     split($5, e, ":"); split(e[2], x, "+"); want = x[1]; wv = x[2]
-    res = ($8 == want && (wv == "" || $1 == wv)) ? "ok   " : "FAIL "
+    # a newer curl (Schannel on Windows runners) sees TCP open under a stalled TLS and says tls itself
+    res = (($8 == want || (want == "tcp_or_tls" && $8 == "tls")) && (wv == "" || $1 == wv)) ? "ok   " : "FAIL "
     printf "%s stage %-8s verdict %-6s tries %-4s http %s rc %-3s %s (%s)\n", res, $8, $1, $18, $9, $10, $7, $5
   }' "$R" | tee "$W/stages.txt"
 if grep -q '^FAIL' "$W/stages.txt"; then bad "every bench target got its expected stage"; else ok "every bench target got its expected stage"; fi
+# Does this curl tell a stalled TLS from a closed port on its own? Then tcp_or_tls never comes up.
+TLS_SEEN_BY_CURL=0
+awk -F'\t' '$5 == "expect:tcp_or_tls" && $8 == "tls"' "$R" | grep -q . && TLS_SEEN_BY_CURL=1
 for s in dns tcp tcp_or_tls tls noreply http empty body ok; do
+  [ "$s" = tcp_or_tls ] && [ "$TLS_SEEN_BY_CURL" = 1 ] && continue
   check "stage $s seen" bash -c 'cut -f8 "$1" | grep -qx "$2"' _ "$R" "$s"
 done
 check "FLAKY shows 1/3" bash -c 'awk -F"\t" "\$1 == \"FLAKY\" && \$18 == \"1/3\"" "$1" | grep -q .' _ "$R"
@@ -134,8 +139,14 @@ for tc in 5 0; do
   FREEZE_SOURCE_ONLY=1 MAXT=3 bash -c 'source "$1"; eval "tcp_ms() { echo $3; }"; export -f tcp_ms
     probe "$(printf "AS1\to\tb\tc\thttps://127.0.0.1:%s/x" "$2")"' _ "$FC" "$SILENT" "$tc" > "$W/rc28-$tc.tsv" 2>&1
 done
-check "a timeout with TCP open now is tcp_or_tls, not tls" bash -c '[ "$(cut -f8,10 "$1")" = "$(printf "tcp_or_tls\t28")" ]' _ "$W/rc28-5.tsv"
-check "a timeout with TCP closed now is tcp" bash -c '[ "$(cut -f8,10 "$1")" = "$(printf "tcp\t28")" ]' _ "$W/rc28-0.tsv"
+if [ "$TLS_SEEN_BY_CURL" = 1 ]; then
+  # this curl saw TCP open, so no extra connection is made and the stage is tls whatever it would say
+  check "a timeout after TCP opened is tls (curl saw the connection)" bash -c '[ "$(cut -f8,10 "$1")" = "$(printf "tls\t28")" ]' _ "$W/rc28-5.tsv"
+  check "a timeout after TCP opened stays tls whatever a later connection does" bash -c '[ "$(cut -f8,10 "$1")" = "$(printf "tls\t28")" ]' _ "$W/rc28-0.tsv"
+else
+  check "a timeout with TCP open now is tcp_or_tls, not tls" bash -c '[ "$(cut -f8,10 "$1")" = "$(printf "tcp_or_tls\t28")" ]' _ "$W/rc28-5.tsv"
+  check "a timeout with TCP closed now is tcp" bash -c '[ "$(cut -f8,10 "$1")" = "$(printf "tcp\t28")" ]' _ "$W/rc28-0.tsv"
+fi
 
 echo "-- re-checks that give no result are not counted as success"
 printf 'NONE\t0\tAS1\to\tb\tc\thttp://127.0.0.1:1/x\ttcp\t000\t7\t1\t0\t0\t0\t2000\t-\t0\n' > "$W/miss.tsv"

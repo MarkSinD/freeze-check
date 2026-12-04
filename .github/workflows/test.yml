@@ -15,6 +15,7 @@ jobs:
         os: [windows-latest, macos-latest, ubuntu-latest]
         node: [22, 24]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
     defaults:
       run:
         shell: bash
@@ -29,11 +30,13 @@ jobs:
         with:
           python-version: "3.12"
       - name: Node tests
+        timeout-minutes: 15
         run: |
           code=0
-          out=$(node --test --test-reporter=tap "tests/**/*.test.mjs" 2>&1) || code=$?
-          echo "$out" | tail -n 12
-          echo "$out" | grep -Eq '^# tests [1-9]' || { echo "no tests found"; exit 1; }
+          node --test --test-timeout=120000 --test-reporter=tap "tests/**/*.test.mjs" > node-tests.tap 2>&1 || code=$?
+          grep -E -A30 '^ *not ok' node-tests.tap || true
+          tail -n 12 node-tests.tap
+          grep -Eq '^# tests [1-9]' node-tests.tap || { echo "no tests found"; exit 1; }
           exit $code
       - name: Script tests on the bench
         run: bash tests/run.sh
